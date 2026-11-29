@@ -150,7 +150,6 @@ object BleNavManager {
         notifyStatus(isConnected, lastStatusText, connectedDeviceName)
     }
 
-    // Background service / app open zalyavar saved ESP32 la silently auto-reconnect suru karto
     fun ensureAutoReconnect(context: Context) {
         initContext(context)
         val ctx = appContext ?: return
@@ -286,6 +285,7 @@ object BleNavManager {
         writeChar = null
         isConnected = false
         isAutoWaiting = false
+        HomeSyncManager.setBleConnected(false)
         try {
             bluetoothGatt?.disconnect()
             bluetoothGatt?.close()
@@ -293,7 +293,6 @@ object BleNavManager {
         bluetoothGatt = null
     }
 
-    // User ne manual Disconnect button dabla tar auto-reconnect band kar
     fun disconnect() {
         mainHandler.removeCallbacks(reconnectRunnable)
         appContext?.let { setAutoReconnectEnabled(it, false) }
@@ -369,6 +368,7 @@ object BleNavManager {
                 writeChar = null
                 writeQueue.clear()
                 isWriting = false
+                HomeSyncManager.setBleConnected(false)
                 try { gatt.close() } catch (_: Exception) {}
                 if (bluetoothGatt === gatt) {
                     bluetoothGatt = null
@@ -411,7 +411,8 @@ object BleNavManager {
                     gatt.setCharacteristicNotification(txChar, true)
                 }
 
-                // Connect hotach fresh Time, Battery, Temp, City pathav
+                // BLE connect hotach Auto-Sleep madhun jage kar
+                HomeSyncManager.setBleConnected(true)
                 mainHandler.postDelayed({
                     appContext?.let { HomeSyncManager.start(it) }
                 }, 500L)
