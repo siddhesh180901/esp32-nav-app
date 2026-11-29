@@ -11,7 +11,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Header -->
+        <!-- Top Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -40,7 +40,7 @@
                 android:id="@+id/tvBlePill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="#131722"
+                android:background="@drawable/bg_hud_card"
                 android:paddingLeft="12dp"
                 android:paddingTop="5dp"
                 android:paddingRight="12dp"
@@ -51,232 +51,146 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Compact Live Telemetry Bar -->
+        <!-- Main HUD Instrument Cluster (Exact Sketch Layout) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#121620"
+            android:background="@drawable/bg_hud_card"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:paddingLeft="12dp"
+            android:paddingTop="10dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="14dp">
 
-            <LinearLayout
+            <!-- 1. Top Horizontal Compass Tape (N · 30° · NE · 60° · E + ▲) -->
+            <com.esp32.navlite.CompassTapeView
+                android:id="@+id/compassTapeView"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="56dp" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvHudSpeed"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="#FFFFFF"
-                        android:textSize="32sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="KM/H"
-                        android:textColor="#DC2626"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="38dp"
-                    android:background="#232938" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvHudCompass"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="N"
-                        android:textColor="#F8FAFC"
-                        android:textSize="26sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="HEADING"
-                        android:textColor="#94A3B8"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="38dp"
-                    android:background="#232938" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvHudTemp"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="--°C"
-                        android:textColor="#F8FAFC"
-                        android:textSize="24sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="TEMP"
-                        android:textColor="#94A3B8"
-                        android:textSize="10sp" />
-                </LinearLayout>
-            </LinearLayout>
+            <!-- 2. Center Semi-Circular Speedometer Arch (48 km/h) -->
+            <com.esp32.navlite.SpeedArcView
+                android:id="@+id/speedArcView"
+                android:layout_width="match_parent"
+                android:layout_height="156dp"
+                android:layout_marginTop="2dp" />
 
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginBottom="8dp"
-                android:background="#232938" />
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="10dp"
+                android:background="#202636" />
 
-            <TextView
-                android:id="@+id/tvHudMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="Locating...  ·  ALT --  ·  AQI --"
-                android:textColor="#94A3B8"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- Direct Google Maps Bike Navigation -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#121620"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:letterSpacing="0.12"
-                android:text="QUICK BIKE NAVIGATION"
-                android:textColor="#94A3B8"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/etDestination"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginTop="8dp"
-                android:background="#0B0E15"
-                android:hint="Enter destination (e.g. Thane, BKC...)"
-                android:imeOptions="actionGo"
-                android:inputType="text"
-                android:maxLines="1"
-                android:paddingLeft="12dp"
-                android:paddingRight="12dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#64748B"
-                android:textSize="13sp" />
-
+            <!-- 3. MAX SPEED Row (Tap to Reset) -->
             <LinearLayout
+                android:id="@+id/rowMaxSpeed"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="4dp"
+                android:paddingRight="4dp">
 
-                <Button
-                    android:id="@+id/btnStartNav"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1.3"
-                    android:backgroundTint="#1D4ED8"
-                    android:text="START BIKE NAV"
-                    android:textColor="#FFFFFF"
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.12"
+                    android:text="MAX SPEED"
+                    android:textColor="#94A3B8"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <Button
-                    android:id="@+id/btnOpenMaps"
+                <TextView
+                    android:id="@+id/tvMaxSpeed"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:backgroundTint="#1E2534"
-                    android:text="OPEN MAPS"
-                    android:textColor="#E2E8F0"
+                    android:paddingLeft="10dp"
+                    android:text="0 km/h"
+                    android:textColor="#F8FAFC"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="TAP TO RESET"
+                    android:textColor="#64748B"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 1st Dashboard Telemetry Cards (Weather/City + AQI/ALT) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_hud_card"
+                android:orientation="vertical"
+                android:padding="13dp">
+
+                <TextView
+                    android:id="@+id/tvCardTemp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="--°C"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCardCity"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Locating..."
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_hud_card"
+                android:orientation="vertical"
+                android:padding="13dp">
+
+                <TextView
+                    android:id="@+id/tvCardAqi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="AQI --"
+                    android:textColor="#F8FAFC"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCardAlt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="ALT --"
+                    android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Center Primary BLE Controls (Scan & Connect / Disconnect) -->
+        <!-- Auto-Connect & GPS Speed Toggles -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#121620"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <TextView
-                android:id="@+id/tvBleStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="BLE: Disconnected"
-                android:textColor="#CBD5E1"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnScanConnect"
-                android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginTop="10dp"
-                android:backgroundTint="#B91C1C"
-                android:text="SCAN &amp; CONNECT"
-                android:textColor="#FFFFFF"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnDisconnect"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="6dp"
-                android:backgroundTint="#1B212E"
-                android:text="DISCONNECT"
-                android:textColor="#94A3B8"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Mode Toggles -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#121620"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_hud_card"
             android:orientation="horizontal"
             android:paddingLeft="14dp"
             android:paddingTop="10dp"
@@ -304,12 +218,77 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- OLED Quick Test + Center STOP Button -->
+        <!-- Direct Google Maps Bike Navigation -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="#121620"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_hud_card"
+            android:orientation="vertical"
+            android:padding="13dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.12"
+                android:text="QUICK BIKE NAVIGATION"
+                android:textColor="#94A3B8"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etDestination"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="8dp"
+                android:background="#090B11"
+                android:hint="Enter destination (e.g. Thane, BKC...)"
+                android:imeOptions="actionGo"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#64748B"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnStartNav"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1.3"
+                    android:backgroundTint="#1D4ED8"
+                    android:text="START BIKE NAV"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnOpenMaps"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#1E2534"
+                    android:text="OPEN MAPS"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Quick Test + Center STOP TEST -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_hud_card"
             android:orientation="vertical"
             android:padding="12dp">
 
@@ -318,7 +297,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:letterSpacing="0.12"
-                android:text="OLED QUICK TEST"
+                android:text="QUICK TEST"
                 android:textColor="#94A3B8"
                 android:textSize="10sp"
                 android:textStyle="bold" />
@@ -336,7 +315,7 @@
                     android:layout_marginLeft="2dp"
                     android:layout_marginRight="2dp"
                     android:layout_weight="1"
-                    android:backgroundTint="#1E2534"
+                    android:backgroundTint="#1C2230"
                     android:text="←"
                     android:textColor="#F8FAFC" />
 
@@ -347,7 +326,7 @@
                     android:layout_marginLeft="2dp"
                     android:layout_marginRight="2dp"
                     android:layout_weight="1"
-                    android:backgroundTint="#1E2534"
+                    android:backgroundTint="#1C2230"
                     android:text="↑"
                     android:textColor="#F8FAFC" />
 
@@ -358,7 +337,7 @@
                     android:layout_marginLeft="2dp"
                     android:layout_marginRight="2dp"
                     android:layout_weight="1"
-                    android:backgroundTint="#1E2534"
+                    android:backgroundTint="#1C2230"
                     android:text="→"
                     android:textColor="#F8FAFC" />
 
@@ -369,7 +348,7 @@
                     android:layout_marginLeft="2dp"
                     android:layout_marginRight="2dp"
                     android:layout_weight="1"
-                    android:backgroundTint="#1E2534"
+                    android:backgroundTint="#1C2230"
                     android:text="↶"
                     android:textColor="#F8FAFC" />
             </LinearLayout>
@@ -377,35 +356,74 @@
             <Button
                 android:id="@+id/btnTestStop"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginTop="6dp"
-                android:backgroundTint="#3F1D24"
-                android:text="STOP TEST (BACK TO HOME)"
+                android:backgroundTint="#3B1A22"
+                android:text="STOP TEST"
                 android:textColor="#FCA5A5"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Notification Access Footer -->
-        <TextView
-            android:id="@+id/tvNotifStatus"
+        <!-- BLE Connect / Disconnect + Notification Access -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="center"
-            android:text="Notification Access: Checking..."
-            android:textColor="#64748B"
-            android:textSize="11sp" />
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_hud_card"
+            android:orientation="vertical"
+            android:padding="13dp">
 
-        <Button
-            android:id="@+id/btnNotifAccess"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="6dp"
-            android:backgroundTint="#141822"
-            android:text="Enable Notification Access"
-            android:textColor="#CBD5E1"
-            android:textSize="11sp" />
+            <TextView
+                android:id="@+id/tvBleStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="BLE: Disconnected"
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnScanConnect"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="#B91C1C"
+                android:text="SCAN &amp; CONNECT"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDisconnect"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#1C2230"
+                android:text="DISCONNECT"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvNotifStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center"
+                android:text="Notification Access: Checking..."
+                android:textColor="#64748B"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnNotifAccess"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#161B26"
+                android:text="Enable Notification Access"
+                android:textColor="#CBD5E1"
+                android:textSize="11sp" />
+        </LinearLayout>
 
     </LinearLayout>
 </ScrollView>
