@@ -48,6 +48,15 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     @Volatile
     private var lastBatteryPct = 100
 
+    @Volatile
+    private var bleConnected = false
+
+    @Volatile
+    private var uiVisible = false
+
+    @Volatile
+    private var isSleeping = true
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var sensorManager: SensorManager? = null
     private var locationManager: LocationManager? = null
@@ -81,14 +90,45 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     private var lastGeoLat = 0.0
     private var lastGeoLon = 0.0
 
+    private fun shouldBeAwake(): Boolean = bleConnected || uiVisible
+
+    private val sleepRunnable = Runnable {
+        if (!shouldBeAwake()) {
+            enterDeepSleep()
+        }
+    }
+
     fun isAutoEcoActive(): Boolean = lastBatteryPct in 1..20
 
     fun isBatterySaverActive(): Boolean = manualBatterySaver || isAutoEcoActive()
+
+    fun setBleConnected(connected: Boolean) {
+        bleConnected = connected
+        mainHandler.post {
+            if (connected) {
+                wakeUpAndSync()
+            } else {
+                scheduleSleepIfIdle()
+            }
+        }
+    }
+
+    fun setUiVisible(visible: Boolean) {
+        uiVisible = visible
+        mainHandler.post {
+            if (visible) {
+                wakeUpAndSync()
+            } else {
+                scheduleSleepIfIdle()
+            }
+        }
+    }
 
     fun setBatterySaverEnabled(enabled: Boolean) {
         if (manualBatterySaver == enabled) return
         manualBatterySaver = enabled
         mainHandler.post {
+            if (isSleeping || !shouldBeAwake()) return@post
             applyPowerMode()
             if (isBatterySaverActive()) {
                 currentSpeedKmh = 0
@@ -97,8 +137,48 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         }
     }
 
+    private fun scheduleSleepIfIdle() {
+        if (shouldBeAwake()) return
+        mainHandler.removeCallbacks(sleepRunnable)
+        mainHandler.postDelayed(sleepRunnable, 10_000L)
+    }
+
+    private fun enterDeepSleep() {
+        if (shouldBeAwake()) return
+        isSleeping = true
+        mainHandler.removeCallbacks(periodicSync)
+        unregisterCompassSensors()
+        try {
+            locationManager?.removeUpdates(this)
+        } catch (_: Exception) {}
+        locationStarted = false
+        isHighPowerLocation = false
+        currentSpeedKmh = 0
+    }
+
+    private fun wakeUpAndSync() {
+        mainHandler.removeCallbacks(sleepRunnable)
+        if (appContext == null) return
+        val wasSleeping = isSleeping
+        isSleeping = false
+        refreshTimeAndBattery()
+        applyPowerMode()
+        tryStartLocationUpdates()
+        if (wasSleeping) {
+            mainHandler.removeCallbacks(periodicSync)
+            mainHandler.post(periodicSync)
+        } else if (!isNavActive) {
+            sendHomePacket(force = true)
+        }
+    }
+
     private val periodicSync = object : Runnable {
         override fun run() {
+            if (isSleeping || !shouldBeAwake()) {
+                enterDeepSleep()
+                return
+            }
+
             refreshTimeAndBattery()
             applyPowerMode()
             tryStartLocationUpdates()
@@ -133,19 +213,18 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     fun start(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
-        refreshTimeAndBattery()
 
         if (!started) {
             started = true
             sensorManager = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-            mainHandler.removeCallbacks(periodicSync)
-            mainHandler.post(periodicSync)
         }
 
-        applyPowerMode()
-        tryStartLocationUpdates()
-        if (!isNavActive) {
-            sendHomePacket(force = true)
+        mainHandler.post {
+            if (shouldBeAwake()) {
+                wakeUpAndSync()
+            } else {
+                enterDeepSleep()
+            }
         }
     }
 
@@ -153,7 +232,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         isNavActive = active
         if (!active) {
             mainHandler.postDelayed({
-                if (!isNavActive) {
+                if (!isNavActive && shouldBeAwake()) {
                     refreshTimeAndBattery()
                     sendHomePacket(force = true)
                 }
@@ -162,7 +241,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     }
 
     private fun registerCompassSensors() {
-        if (sensorsRegistered) return
+        if (sensorsRegistered || isSleeping || !shouldBeAwake()) return
         val sm = sensorManager ?: return
         val rotSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         if (rotSensor != null) {
@@ -189,6 +268,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
     @SuppressLint("MissingPermission")
     private fun applyPowerMode() {
+        if (isSleeping || !shouldBeAwake()) return
         val eco = isBatterySaverActive()
         if (eco) {
             unregisterCompassSensors()
@@ -211,6 +291,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
     @SuppressLint("MissingPermission")
     fun tryStartLocationUpdates() {
+        if (isSleeping || !shouldBeAwake()) return
         val ctx = appContext ?: return
         if (!hasLocationPermission(ctx)) {
             if (currentCity == "Loc...") currentCity = "No GPS"
@@ -267,7 +348,6 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                     }
                 } catch (_: Exception) {}
             } else {
-                // Eco Mode: Low-power Network location only
                 try {
                     if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                         lm.requestLocationUpdates(
@@ -314,7 +394,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (isBatterySaverActive()) return
+        if (isSleeping || isBatterySaverActive()) return
         if (System.currentTimeMillis() - lastGpsBearingTime < 4_000L) return
 
         var azimuthDeg: Float? = null
@@ -374,6 +454,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        if (isSleeping) return
         handleNewLocation(location)
     }
 
@@ -383,6 +464,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     override fun onProviderDisabled(provider: String) {}
 
     private fun handleNewLocation(loc: Location) {
+        if (isSleeping) return
         val now = System.currentTimeMillis()
 
         if (!isBatterySaverActive()) {
@@ -459,7 +541,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                 if (cleanCity.isNotEmpty()) {
                     mainHandler.post {
                         currentCity = cleanCity
-                        if (!isNavActive) sendHomePacket(force = true)
+                        if (!isNavActive && !isSleeping) sendHomePacket(force = true)
                     }
                 }
             } catch (_: Exception) {}
@@ -520,7 +602,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                         if (altLabel.isNotEmpty()) currentAltitude = altLabel
                         if (riseMin != null) currentSunriseMin = riseMin
                         if (setMin != null) currentSunsetMin = setMin
-                        sendHomePacket(force = true)
+                        if (!isSleeping) sendHomePacket(force = true)
                     }
                 }
                 conn.disconnect()
@@ -542,7 +624,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                         val aqiStr = aqiVal.roundToInt().toString()
                         mainHandler.post {
                             currentAqi = aqiStr
-                            sendHomePacket(force = true)
+                            if (!isSleeping) sendHomePacket(force = true)
                         }
                     }
                 }
@@ -552,6 +634,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     }
 
     private fun sendHomePacket(force: Boolean) {
+        if (isSleeping) return
         val meta = "$currentBattery|$currentTemp|$currentCity|$currentWeather|$currentSpeedKmh|$currentSunriseMin|$currentSunsetMin|$currentAltitude|$currentAqi"
         val etaPayload = "$currentHeading|$currentAltitude|$currentAqi"
         val payload = "$currentTime|$meta|$etaPayload"
