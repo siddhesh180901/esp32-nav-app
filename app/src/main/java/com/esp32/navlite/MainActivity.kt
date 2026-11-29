@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
@@ -25,13 +26,18 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         private const val PREFS_NAME = "esp32_nav_hud_prefs"
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
         private const val KEY_GPS_SPEED = "gps_speed_enabled"
+        private const val KEY_MAX_SPEED = "max_speed_kmh"
     }
 
     private lateinit var tvBlePill: TextView
-    private lateinit var tvHudSpeed: TextView
-    private lateinit var tvHudCompass: TextView
-    private lateinit var tvHudTemp: TextView
-    private lateinit var tvHudMeta: TextView
+    private lateinit var compassTapeView: CompassTapeView
+    private lateinit var speedArcView: SpeedArcView
+    private lateinit var tvMaxSpeed: TextView
+    private lateinit var rowMaxSpeed: View
+    private lateinit var tvCardTemp: TextView
+    private lateinit var tvCardCity: TextView
+    private lateinit var tvCardAqi: TextView
+    private lateinit var tvCardAlt: TextView
     private lateinit var tvBleStatus: TextView
     private lateinit var tvNotifStatus: TextView
 
@@ -45,6 +51,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private lateinit var switchGpsSpeed: Switch
 
     private var isBleConnected = false
+    private var maxSpeedKmh = 0
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -68,6 +75,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         loadPreferences()
         HomeSyncManager.setBatterySaverEnabled(!switchGpsSpeed.isChecked)
         HomeSyncManager.start(applicationContext)
+
+        rowMaxSpeed.setOnClickListener {
+            maxSpeedKmh = 0
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_MAX_SPEED, 0).apply()
+            tvMaxSpeed.text = "0 km/h"
+            Toast.makeText(this, "Max speed reset", Toast.LENGTH_SHORT).show()
+        }
 
         etDestination.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -111,7 +126,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
                 .edit().putBoolean(KEY_GPS_SPEED, isChecked).apply()
             HomeSyncManager.setBatterySaverEnabled(!isChecked)
             if (!isChecked) {
-                tvHudSpeed.text = "0"
+                speedArcView.setSpeed(0)
             }
         }
 
@@ -155,10 +170,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
     private fun bindViews() {
         tvBlePill = findViewById(R.id.tvBlePill)
-        tvHudSpeed = findViewById(R.id.tvHudSpeed)
-        tvHudCompass = findViewById(R.id.tvHudCompass)
-        tvHudTemp = findViewById(R.id.tvHudTemp)
-        tvHudMeta = findViewById(R.id.tvHudMeta)
+        compassTapeView = findViewById(R.id.compassTapeView)
+        speedArcView = findViewById(R.id.speedArcView)
+        tvMaxSpeed = findViewById(R.id.tvMaxSpeed)
+        rowMaxSpeed = findViewById(R.id.rowMaxSpeed)
+        tvCardTemp = findViewById(R.id.tvCardTemp)
+        tvCardCity = findViewById(R.id.tvCardCity)
+        tvCardAqi = findViewById(R.id.tvCardAqi)
+        tvCardAlt = findViewById(R.id.tvCardAlt)
         tvBleStatus = findViewById(R.id.tvBleStatus)
         tvNotifStatus = findViewById(R.id.tvNotifStatus)
 
@@ -176,6 +195,8 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         switchAutoReconnect.isChecked = prefs.getBoolean(KEY_AUTO_RECONNECT, true)
         switchGpsSpeed.isChecked = prefs.getBoolean(KEY_GPS_SPEED, true)
+        maxSpeedKmh = prefs.getInt(KEY_MAX_SPEED, 0)
+        tvMaxSpeed.text = "$maxSpeedKmh km/h"
     }
 
     private fun launchDirectBikeNavigation() {
@@ -185,7 +206,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             return
         }
         try {
-            // mode=l opens Google Maps directly in Two-Wheeler (Bike) navigation
             val uri = Uri.parse("google.navigation:q=${Uri.encode(dest)}&mode=l")
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 setPackage("com.google.android.apps.maps")
@@ -268,20 +288,29 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             val metaParts = roadMeta.split("|")
             val temp = metaParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "--"
             val city = metaParts.getOrNull(2)?.takeIf { it.isNotBlank() } ?: "Locating..."
+            val weather = metaParts.getOrNull(3)?.takeIf { it.isNotBlank() } ?: ""
             val spd = metaParts.getOrNull(4)?.toIntOrNull() ?: 0
 
             val headParts = etaMeta.split("|")
-            val heading = headParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "N"
+            val heading = headParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "NE"
             val alt = headParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "--"
             val aqi = headParts.getOrNull(2)?.takeIf { it.isNotBlank() } ?: "--"
 
-            tvHudTemp.text = "${temp}°C"
-            tvHudCompass.text = heading
-            tvHudMeta.text = "$city  ·  ALT $alt  ·  AQI $aqi"
-            tvHudSpeed.text = if (switchGpsSpeed.isChecked && !HomeSyncManager.isBatterySaverActive()) {
-                spd.toString()
-            } else {
-                "0"
+            tvCardTemp.text = if (weather.isNotEmpty()) "${temp}°C · $weather" else "${temp}°C"
+            tvCardCity.text = city
+            tvCardAqi.text = "AQI $aqi"
+            tvCardAlt.text = "ALT $alt"
+
+            compassTapeView.setHeading(heading)
+
+            val showSpd = if (switchGpsSpeed.isChecked && !HomeSyncManager.isBatterySaverActive()) spd else 0
+            speedArcView.setSpeed(showSpd)
+
+            if (showSpd > maxSpeedKmh) {
+                maxSpeedKmh = showSpd
+                tvMaxSpeed.text = "$maxSpeedKmh km/h"
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putInt(KEY_MAX_SPEED, maxSpeedKmh).apply()
             }
         }
     }
