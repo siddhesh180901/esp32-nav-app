@@ -254,17 +254,18 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         BleNavManager.setListener(this)
         updateNotificationAccessStatus()
         HomeSyncManager.setBatterySaverEnabled(!switchGpsSpeed.isChecked)
+        HomeSyncManager.setUiVisible(true)
         HomeSyncManager.start(applicationContext)
         if (switchAutoReconnect.isChecked && !isBleConnected) {
             triggerAutoReconnect()
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        BleNavManager.setListener(null)
+    override fun onPause() {
+        super.onPause()
+        HomeSyncManager.setUiVisible(false)
     }
-
+    
     override fun onStatusChanged(connected: Boolean, statusText: String, deviceName: String) {
         isBleConnected = connected
         val ecoTag = if (HomeSyncManager.isBatterySaverActive()) " [ECO]" else ""
