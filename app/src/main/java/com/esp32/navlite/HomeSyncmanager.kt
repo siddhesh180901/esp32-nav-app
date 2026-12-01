@@ -68,6 +68,9 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     private var hasSmoothInit = false
     private var lastGpsBearingTime = 0L
 
+    private var lastGpsLoc: Location? = null
+    private var lastGpsLocTimeMs = 0L
+
     private var currentTime = "--:--"
     private var currentBattery = "--"
     private var currentTemp = "--"
@@ -154,6 +157,8 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         locationStarted = false
         isHighPowerLocation = false
         currentSpeedKmh = 0
+        lastGpsLoc = null
+        lastGpsLocTimeMs = 0L
     }
 
     private fun wakeUpAndSync() {
@@ -188,7 +193,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
             if (eco) {
                 currentSpeedKmh = 0
-            } else if (currentSpeedKmh > 0 && (now - lastSpeedUpdateMs) > 8_000L) {
+            } else if (currentSpeedKmh > 0 && (now - lastSpeedUpdateMs) > 6_000L) {
                 currentSpeedKmh = 0
             }
 
@@ -196,7 +201,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
             val forceInterval = when {
                 eco -> 30_000L
                 isNavActive -> 15_000L
-                else -> 10_000L
+                else -> 5_000L
             }
 
             if (elapsed >= forceInterval) {
@@ -205,7 +210,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                 sendHomePacket(force = false)
             }
 
-            val nextDelay = if (eco) 20_000L else 5_000L
+            val nextDelay = if (eco) 20_000L else 3_000L
             mainHandler.postDelayed(this, nextDelay)
         }
     }
@@ -320,7 +325,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
             }.maxByOrNull { it.time }
 
             if (bestLast != null) {
-                handleNewLocation(bestLast)
+                handleNewLocation(bestLast, isLiveFix = false)
             }
 
             if (wantHighPower) {
@@ -328,8 +333,8 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                     if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                         lm.requestLocationUpdates(
                             LocationManager.GPS_PROVIDER,
-                            2_000L,
-                            3f,
+                            1_000L,
+                            0f,
                             this,
                             Looper.getMainLooper()
                         )
@@ -340,8 +345,8 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                     if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                         lm.requestLocationUpdates(
                             LocationManager.NETWORK_PROVIDER,
-                            30_000L,
-                            200f,
+                            60_000L,
+                            300f,
                             this,
                             Looper.getMainLooper()
                         )
@@ -455,7 +460,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (isSleeping) return
-        handleNewLocation(location)
+        handleNewLocation(location, isLiveFix = true)
     }
 
     @Deprecated("Deprecated in Java")
@@ -463,26 +468,44 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     override fun onProviderEnabled(provider: String) {}
     override fun onProviderDisabled(provider: String) {}
 
-    private fun handleNewLocation(loc: Location) {
+    private fun handleNewLocation(loc: Location, isLiveFix: Boolean) {
         if (isSleeping) return
         val now = System.currentTimeMillis()
 
-        if (!isBatterySaverActive()) {
-            val rawKmh = if (loc.hasSpeed()) (loc.speed * 3.6f).roundToInt() else 0
-            val cleanKmh = if (rawKmh >= 3) rawKmh else 0
-            lastSpeedUpdateMs = now
-            val speedChanged = (cleanKmh != currentSpeedKmh)
-            currentSpeedKmh = cleanKmh
-
-            if (loc.hasBearing() && loc.hasSpeed() && loc.speed > 2.0f) {
-                lastGpsBearingTime = now
-                updateHeading(degreesToCardinal(loc.bearing))
+        if (isLiveFix && !isBatterySaverActive() && loc.provider == LocationManager.GPS_PROVIDER) {
+            var speedMps = -1f
+            if (loc.hasSpeed() && loc.speed >= 0f) {
+                speedMps = loc.speed
+            } else {
+                val prev = lastGpsLoc
+                if (prev != null && lastGpsLocTimeMs > 0L) {
+                    val dtSec = (now - lastGpsLocTimeMs) / 1000f
+                    if (dtSec in 0.5f..6.0f && loc.accuracy <= 35f) {
+                        val dist = prev.distanceTo(loc)
+                        speedMps = if (dist >= 1.5f) (dist / dtSec) else 0f
+                    }
+                }
             }
+            lastGpsLoc = loc
+            lastGpsLocTimeMs = now
 
-            if (speedChanged && !isNavActive && (now - lastSendMs) >= 1_000L) {
-                sendHomePacket(force = true)
+            if (speedMps >= 0f) {
+                val rawKmh = (speedMps * 3.6f).roundToInt().coerceIn(0, 220)
+                val cleanKmh = if (rawKmh >= 3) rawKmh else 0
+                lastSpeedUpdateMs = now
+                val speedChanged = (cleanKmh != currentSpeedKmh)
+                currentSpeedKmh = cleanKmh
+
+                if (loc.hasBearing() && speedMps > 2.0f) {
+                    lastGpsBearingTime = now
+                    updateHeading(degreesToCardinal(loc.bearing))
+                }
+
+                if (speedChanged && !isNavActive && (now - lastSendMs) >= 800L) {
+                    sendHomePacket(force = true)
+                }
             }
-        } else {
+        } else if (isBatterySaverActive()) {
             currentSpeedKmh = 0
         }
 
