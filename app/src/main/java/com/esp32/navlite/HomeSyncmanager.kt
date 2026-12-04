@@ -36,7 +36,6 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     private var started = false
     private var locationStarted = false
     private var sensorsRegistered = false
-    private var isHighPowerLocation = false
 
     @Volatile
     var isNavActive: Boolean = false
@@ -66,18 +65,12 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     private var smoothSin = 0.0
     private var smoothCos = 1.0
     private var hasSmoothInit = false
-    private var lastGpsBearingTime = 0L
-
-    private var lastGpsLoc: Location? = null
-    private var lastGpsLocTimeMs = 0L
 
     private var currentTime = "--:--"
     private var currentBattery = "--"
     private var currentTemp = "--"
     private var currentCity = "Loc..."
     private var currentWeather = ""
-    private var currentSpeedKmh = 0
-    private var lastSpeedUpdateMs = 0L
     private var currentHeading = "N"
     private var currentSunriseMin = 390
     private var currentSunsetMin = 1110
@@ -133,9 +126,6 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         mainHandler.post {
             if (isSleeping || !shouldBeAwake()) return@post
             applyPowerMode()
-            if (isBatterySaverActive()) {
-                currentSpeedKmh = 0
-            }
             sendHomePacket(force = true)
         }
     }
@@ -155,10 +145,6 @@ object HomeSyncManager : SensorEventListener, LocationListener {
             locationManager?.removeUpdates(this)
         } catch (_: Exception) {}
         locationStarted = false
-        isHighPowerLocation = false
-        currentSpeedKmh = 0
-        lastGpsLoc = null
-        lastGpsLocTimeMs = 0L
     }
 
     private fun wakeUpAndSync() {
@@ -190,18 +176,11 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
             val now = System.currentTimeMillis()
             val eco = isBatterySaverActive()
-
-            if (eco) {
-                currentSpeedKmh = 0
-            } else if (currentSpeedKmh > 0 && (now - lastSpeedUpdateMs) > 6_000L) {
-                currentSpeedKmh = 0
-            }
-
             val elapsed = now - lastSendMs
             val forceInterval = when {
                 eco -> 30_000L
                 isNavActive -> 15_000L
-                else -> 5_000L
+                else -> 10_000L
             }
 
             if (elapsed >= forceInterval) {
@@ -210,7 +189,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
                 sendHomePacket(force = false)
             }
 
-            val nextDelay = if (eco) 20_000L else 3_000L
+            val nextDelay = if (eco) 20_000L else 10_000L
             mainHandler.postDelayed(this, nextDelay)
         }
     }
@@ -271,26 +250,12 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         sensorsRegistered = false
     }
 
-    @SuppressLint("MissingPermission")
     private fun applyPowerMode() {
         if (isSleeping || !shouldBeAwake()) return
-        val eco = isBatterySaverActive()
-        if (eco) {
+        if (isBatterySaverActive()) {
             unregisterCompassSensors()
-            currentSpeedKmh = 0
-            if (locationStarted && isHighPowerLocation) {
-                try { locationManager?.removeUpdates(this) } catch (_: Exception) {}
-                locationStarted = false
-                isHighPowerLocation = false
-                tryStartLocationUpdates()
-            }
         } else {
             registerCompassSensors()
-            if (locationStarted && !isHighPowerLocation) {
-                try { locationManager?.removeUpdates(this) } catch (_: Exception) {}
-                locationStarted = false
-                tryStartLocationUpdates()
-            }
         }
     }
 
@@ -299,11 +264,10 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         if (isSleeping || !shouldBeAwake()) return
         val ctx = appContext ?: return
         if (!hasLocationPermission(ctx)) {
-            if (currentCity == "Loc...") currentCity = "No GPS"
+            if (currentCity == "Loc...") currentCity = "No Loc"
             return
         }
-        val wantHighPower = !isBatterySaverActive()
-        if (locationStarted && isHighPowerLocation == wantHighPower) return
+        if (locationStarted) return
 
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         locationManager = lm
@@ -313,57 +277,29 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         } catch (_: Exception) {}
 
         locationStarted = true
-        isHighPowerLocation = wantHighPower
 
         try {
             val bestLast = listOf(
-                LocationManager.GPS_PROVIDER,
                 LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER
+                LocationManager.PASSIVE_PROVIDER,
+                LocationManager.GPS_PROVIDER
             ).mapNotNull { provider ->
                 try { lm.getLastKnownLocation(provider) } catch (_: Exception) { null }
             }.maxByOrNull { it.time }
 
             if (bestLast != null) {
-                handleNewLocation(bestLast, isLiveFix = false)
+                handleNewLocation(bestLast)
             }
 
-            if (wantHighPower) {
-                try {
-                    if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                        lm.requestLocationUpdates(
-                            LocationManager.GPS_PROVIDER,
-                            1_000L,
-                            0f,
-                            this,
-                            Looper.getMainLooper()
-                        )
-                    }
-                } catch (_: Exception) {}
-
-                try {
-                    if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                        lm.requestLocationUpdates(
-                            LocationManager.NETWORK_PROVIDER,
-                            60_000L,
-                            300f,
-                            this,
-                            Looper.getMainLooper()
-                        )
-                    }
-                } catch (_: Exception) {}
-            } else {
-                try {
-                    if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                        lm.requestLocationUpdates(
-                            LocationManager.NETWORK_PROVIDER,
-                            60_000L,
-                            500f,
-                            this,
-                            Looper.getMainLooper()
-                        )
-                    }
-                } catch (_: Exception) {}
+            // Low-power Network Location ONLY (City/Weather/AQI — zero GPS speed drain)
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER,
+                    120_000L,
+                    500f,
+                    this,
+                    Looper.getMainLooper()
+                )
             }
         } catch (_: Exception) {
             locationStarted = false
@@ -400,7 +336,6 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         if (isSleeping || isBatterySaverActive()) return
-        if (System.currentTimeMillis() - lastGpsBearingTime < 4_000L) return
 
         var azimuthDeg: Float? = null
         val rotMatrix = FloatArray(9)
@@ -453,14 +388,14 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         if (newHeading == currentHeading) return
         currentHeading = newHeading
         val now = System.currentTimeMillis()
-        if (!isNavActive && (now - lastSendMs) >= 1_200L) {
+        if (!isNavActive && (now - lastSendMs) >= 1_500L) {
             sendHomePacket(force = true)
         }
     }
 
     override fun onLocationChanged(location: Location) {
         if (isSleeping) return
-        handleNewLocation(location, isLiveFix = true)
+        handleNewLocation(location)
     }
 
     @Deprecated("Deprecated in Java")
@@ -468,47 +403,9 @@ object HomeSyncManager : SensorEventListener, LocationListener {
     override fun onProviderEnabled(provider: String) {}
     override fun onProviderDisabled(provider: String) {}
 
-    private fun handleNewLocation(loc: Location, isLiveFix: Boolean) {
+    private fun handleNewLocation(loc: Location) {
         if (isSleeping) return
         val now = System.currentTimeMillis()
-
-        if (isLiveFix && !isBatterySaverActive() && loc.provider == LocationManager.GPS_PROVIDER) {
-            var speedMps = -1f
-            if (loc.hasSpeed() && loc.speed >= 0f) {
-                speedMps = loc.speed
-            } else {
-                val prev = lastGpsLoc
-                if (prev != null && lastGpsLocTimeMs > 0L) {
-                    val dtSec = (now - lastGpsLocTimeMs) / 1000f
-                    if (dtSec in 0.5f..6.0f && loc.accuracy <= 35f) {
-                        val dist = prev.distanceTo(loc)
-                        speedMps = if (dist >= 1.5f) (dist / dtSec) else 0f
-                    }
-                }
-            }
-            lastGpsLoc = loc
-            lastGpsLocTimeMs = now
-
-            if (speedMps >= 0f) {
-                val rawKmh = (speedMps * 3.6f).roundToInt().coerceIn(0, 220)
-                val cleanKmh = if (rawKmh >= 3) rawKmh else 0
-                lastSpeedUpdateMs = now
-                val speedChanged = (cleanKmh != currentSpeedKmh)
-                currentSpeedKmh = cleanKmh
-
-                if (loc.hasBearing() && speedMps > 2.0f) {
-                    lastGpsBearingTime = now
-                    updateHeading(degreesToCardinal(loc.bearing))
-                }
-
-                if (speedChanged && !isNavActive && (now - lastSendMs) >= 800L) {
-                    sendHomePacket(force = true)
-                }
-            }
-        } else if (isBatterySaverActive()) {
-            currentSpeedKmh = 0
-        }
-
         val lat = loc.latitude
         val lon = loc.longitude
 
@@ -516,8 +413,8 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         if (lastGeoFetchMs > 0L) {
             Location.distanceBetween(lastGeoLat, lastGeoLon, lat, lon, geoDist)
         }
-        val needCity = (currentCity == "Loc..." || currentCity == "No GPS") && (now - lastGeoFetchMs) > 20_000L
-        if (needCity || (now - lastGeoFetchMs) > 120_000L || geoDist[0] > 500f) {
+        val needCity = (currentCity == "Loc..." || currentCity == "No Loc") && (now - lastGeoFetchMs) > 20_000L
+        if (needCity || (now - lastGeoFetchMs) > 180_000L || geoDist[0] > 800f) {
             lastGeoFetchMs = now
             lastGeoLat = lat
             lastGeoLon = lon
@@ -528,7 +425,8 @@ object HomeSyncManager : SensorEventListener, LocationListener {
         if (lastWeatherFetchMs > 0L) {
             Location.distanceBetween(lastWeatherLat, lastWeatherLon, lat, lon, weatherDist)
         }
-        val needTemp = (currentTemp == "--") && (now - lastWeatherFetchMs) > 30_000L
+        val needTemp = (currentTemp == "--" || currentAltitude.isEmpty() || currentAqi.isEmpty()) &&
+            (now - lastWeatherFetchMs) > 30_000L
         if (needTemp || (now - lastWeatherFetchMs) > 900_000L || weatherDist[0] > 2_000f) {
             lastWeatherFetchMs = now
             lastWeatherLat = lat
@@ -658,9 +556,9 @@ object HomeSyncManager : SensorEventListener, LocationListener {
 
     private fun sendHomePacket(force: Boolean) {
         if (isSleeping) return
-        val meta = "$currentBattery|$currentTemp|$currentCity|$currentWeather|$currentSpeedKmh|$currentSunriseMin|$currentSunsetMin|$currentAltitude|$currentAqi"
-        val etaPayload = "$currentHeading|$currentAltitude|$currentAqi"
-        val payload = "$currentTime|$meta|$etaPayload"
+        val meta = "$currentBattery|$currentTemp|$currentCity|$currentWeather|0|$currentSunriseMin|$currentSunsetMin"
+        val headExtra = "$currentHeading|$currentAltitude|$currentAqi"
+        val payload = "$currentTime|$meta|$headExtra"
         if (!force && payload == lastSentPayload) return
 
         lastSentPayload = payload
@@ -672,7 +570,7 @@ object HomeSyncManager : SensorEventListener, LocationListener {
             directions = "#HOME#",
             title = meta,
             duration = "",
-            eta = etaPayload
+            eta = headExtra
         )
 
         mainHandler.post {
