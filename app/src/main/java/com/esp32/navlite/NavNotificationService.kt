@@ -23,6 +23,19 @@ class NavNotificationService : NotificationListenerService() {
     companion object {
         private const val MAPS_PACKAGE = "com.google.android.apps.maps"
 
+        @Volatile
+        private var minimalPowerMode: Boolean = false
+
+        @Volatile
+        private var activeInstance: NavNotificationService? = null
+
+        fun setMinimalPowerMode(enabled: Boolean) {
+            minimalPowerMode = enabled
+            if (!enabled) {
+                activeInstance?.refreshActiveMediaSessions()
+            }
+        }
+
         private val CALL_PACKAGES = setOf(
             "com.google.android.dialer",
             "com.android.dialer",
@@ -53,22 +66,23 @@ class NavNotificationService : NotificationListenerService() {
     private var lastMsgKey: String = ""
     private var lastMsgTimeMs: Long = 0L
 
-    // Live Music Tracking (Spotify, YT Music, Local Player)
     private var mediaSessionManager: MediaSessionManager? = null
     private val activeControllers = mutableListOf<MediaController>()
     private var lastSentMusicKey: String = ""
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        attachMediaControllers(controllers ?: emptyList())
+        if (!minimalPowerMode) {
+            attachMediaControllers(controllers ?: emptyList())
+        }
     }
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            syncCurrentMusic(force = false)
+            if (!minimalPowerMode) syncCurrentMusic(force = false)
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            syncCurrentMusic(force = true)
+            if (!minimalPowerMode) syncCurrentMusic(force = true)
         }
     }
 
@@ -93,12 +107,14 @@ class NavNotificationService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeInstance = this
         HomeSyncManager.start(applicationContext)
-        BleNavManager.ensureAutoReconnect(applicationContext) // <--- HI 1 LINE ADD KAR
+        BleNavManager.ensureAutoReconnect(applicationContext)
         setupMediaTracking()
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         try {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener)
         } catch (_: Exception) {}
@@ -113,11 +129,14 @@ class NavNotificationService : NotificationListenerService() {
         try {
             msm.removeOnActiveSessionsChangedListener(sessionsListener)
             msm.addOnActiveSessionsChangedListener(sessionsListener, comp)
-            attachMediaControllers(msm.getActiveSessions(comp))
+            if (!minimalPowerMode) {
+                attachMediaControllers(msm.getActiveSessions(comp))
+            }
         } catch (_: Exception) {}
     }
 
     private fun refreshActiveMediaSessions() {
+        if (minimalPowerMode) return
         val msm = mediaSessionManager ?: run {
             setupMediaTracking()
             return
@@ -137,6 +156,7 @@ class NavNotificationService : NotificationListenerService() {
 
     private fun attachMediaControllers(controllers: List<MediaController>) {
         detachAllMediaControllers()
+        if (minimalPowerMode) return
         for (c in controllers) {
             activeControllers.add(c)
             try { c.registerCallback(mediaCallback) } catch (_: Exception) {}
@@ -145,6 +165,7 @@ class NavNotificationService : NotificationListenerService() {
     }
 
     private fun syncCurrentMusic(force: Boolean) {
+        if (minimalPowerMode) return
         val playing = activeControllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING
         }
@@ -213,25 +234,29 @@ class NavNotificationService : NotificationListenerService() {
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
 
-        // Media player notification aali tar session refresh kar
+        // Minimal Power-Saving Mode: Skip Maps & Music; keep Calls & Messages active
+        if (minimalPowerMode) {
+            if (pkg == MAPS_PACKAGE) return
+            if (handleCallNotification(sbn, pkg, notification, extras)) return
+            handleMessageNotification(sbn, pkg, notification, extras)
+            return
+        }
+
         if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
             notification.category == Notification.CATEGORY_TRANSPORT
         ) {
             refreshActiveMediaSessions()
         }
 
-        // 1. Google Maps Turn-by-Turn Navigation
         if (pkg == MAPS_PACKAGE) {
             handleMapsNotification(sbn, notification, extras)
             return
         }
 
-        // 2. Incoming Call Alert
         if (handleCallNotification(sbn, pkg, notification, extras)) {
             return
         }
 
-        // 3. Incoming Message Alert
         handleMessageNotification(sbn, pkg, notification, extras)
     }
 
@@ -241,13 +266,15 @@ class NavNotificationService : NotificationListenerService() {
 
         if (pkg == MAPS_PACKAGE) {
             if (!sbn.isOngoing) return
-            BleNavManager.sendNavigation(NavData(active = false), force = true)
+            if (!minimalPowerMode) {
+                BleNavManager.sendNavigation(NavData(active = false), force = true)
+            }
             HomeSyncManager.setNavigationActive(false)
             return
         }
 
-        if (sbn.notification?.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
-            sbn.notification?.category == Notification.CATEGORY_TRANSPORT
+        if (!minimalPowerMode && (sbn.notification?.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true ||
+            sbn.notification?.category == Notification.CATEGORY_TRANSPORT)
         ) {
             refreshActiveMediaSessions()
         }
@@ -385,7 +412,7 @@ class NavNotificationService : NotificationListenerService() {
         notification: Notification,
         extras: Bundle
     ) {
-        if (!sbn.isOngoing) return
+        if (!sbn.isOngoing || minimalPowerMode) return
 
         val rawTitle = cleanSpaces(extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         val rawText = cleanSpaces(extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
@@ -420,6 +447,19 @@ class NavNotificationService : NotificationListenerService() {
         if (rawTitle.isEmpty() && rawText.isEmpty() && turnBitmap == null) return
 
         val textDirection = when {
+            combined.contains("roundabout") || combined.contains("exit") -> when {
+                combined.contains("1st") || combined.contains("first") || combined.contains("1 ला") -> "Roundabout 1"
+                combined.contains("3rd") || combined.contains("third") || combined.contains("3 रा") -> "Roundabout 3"
+                else -> "Roundabout 2"
+            }
+            combined.contains("destination") || combined.contains("arrive") ||
+                combined.contains("reached") || combined.contains("पोहोचला") -> "Destination"
+            combined.contains("keep left") || combined.contains("slight left") ||
+                combined.contains("stay left") || combined.contains("bear left") ||
+                combined.contains("fork left") || combined.contains("डावीकडे राहा") -> "Keep Left"
+            combined.contains("keep right") || combined.contains("slight right") ||
+                combined.contains("stay right") || combined.contains("bear right") ||
+                combined.contains("fork right") || combined.contains("उजवीकडे राहा") -> "Keep Right"
             combined.contains("u-turn") || combined.contains("uturn") ||
                 combined.contains("u turn") || combined.contains("यू-टर्न") -> "U-Turn"
             combined.contains("left") || combined.contains("डावीकडे") ||
@@ -441,13 +481,9 @@ class NavNotificationService : NotificationListenerService() {
             .filter { it.isNotEmpty() }
 
         val duration = parts.getOrNull(0) ?: ""
-       val rawEta = parts.lastOrNull {
+        val eta = parts.lastOrNull {
             it.contains(":") || it.contains("AM", true) || it.contains("PM", true)
         } ?: parts.getOrNull(1) ?: rawSubText.take(16)
-
-        val timeMatch = Regex("\\b\\d{1,2}:\\d{2}(\\s?[APap][Mm])?\\b").find(rawEta)
-        val eta = timeMatch?.value?.trim()
-            ?: rawEta.replace(Regex("(?i)\\b(arrive|arriving|eta|at)\\b"), "").trim().take(12)
 
         val navData = NavData(
             active = true,
@@ -532,15 +568,14 @@ class NavNotificationService : NotificationListenerService() {
                     if (lum < minLum) minLum = lum
                 }
             }
-            val filterDimmed = (maxLum > 200.0 && (maxLum - minLum) > 60.0)
+            val filterDimmed = (maxLum > 200.0 && (maxLum - minLum) > 55.0)
             for (y in 0 until size) {
                 for (x in 0 until size) {
                     val p = pixels[y * size + x]
-                    val a = Color.alpha(p)
-                    if (a >= 165) {
+                    if (Color.alpha(p) >= 165) {
                         if (filterDimmed) {
                             val lum = 0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)
-                            fg[y][x] = lum >= maxLum * 0.72
+                            fg[y][x] = lum >= maxLum * 0.74
                         } else {
                             fg[y][x] = true
                         }
@@ -557,7 +592,7 @@ class NavNotificationService : NotificationListenerService() {
                 if (d > maxDist) maxDist = d
             }
             if (maxDist < 60.0) return "Straight"
-            val thresh = maxDist * 0.55
+            val thresh = maxDist * 0.62
             for (y in 0 until size) {
                 for (x in 0 until size) {
                     fg[y][x] = dists[y * size + x] >= thresh
@@ -599,12 +634,8 @@ class NavNotificationService : NotificationListenerService() {
             for (x in minX..maxX) {
                 if (fg[y][x]) {
                     if (!inRun) {
-                        if (runs == 0 || gapLen >= 2) {
-                            inRun = true
-                            runLen = 1
-                        } else {
-                            inRun = true
-                        }
+                        inRun = true
+                        if (runs == 0 || gapLen >= 2) runLen = 1
                     } else {
                         runLen++
                     }
@@ -662,8 +693,70 @@ class NavNotificationService : NotificationListenerService() {
         val cxBottom = if (cntBottom > 0) sumXBottom / cntBottom else 0.5
         val shift = cxTop - cxBottom
 
-        if (shift < -0.09) return "Turn Left"
-        if (shift > 0.09) return "Turn Right"
+        var maxRun = 0
+        for (y in minY..maxY) {
+            var cur = 0
+            for (x in minX..maxX) {
+                if (fg[y][x]) {
+                    cur++
+                    if (cur > maxRun) maxRun = cur
+                } else {
+                    cur = 0
+                }
+            }
+        }
+        val maxRunRatio = maxRun.toDouble() / w.coerceAtLeast(1)
+
+        val cw = (w * 0.22).toInt().coerceAtLeast(2).coerceAtMost(w)
+        val ch = (h * 0.22).toInt().coerceAtLeast(2).coerceAtMost(h)
+        var tlCount = 0
+        var trCount = 0
+        for (y in minY until (minY + ch)) {
+            for (x in minX until (minX + cw)) {
+                if (fg[y][x]) tlCount++
+            }
+            for (x in (maxX - cw + 1)..maxX) {
+                if (fg[y][x]) trCount++
+            }
+        }
+        val cornerArea = (cw * ch).toDouble().coerceAtLeast(1.0)
+        val tlFill = tlCount / cornerArea
+        val trFill = trCount / cornerArea
+
+        var sumYAtLeft = 0.0
+        var cntAtLeft = 0
+        var sumYAtRight = 0.0
+        var cntAtRight = 0
+        val leftEdgeMax = minOf(maxX, minX + 1)
+        val rightEdgeMin = maxOf(minX, maxX - 1)
+        for (y in minY..maxY) {
+            val ny = (y - minY).toDouble() / (h - 1).coerceAtLeast(1)
+            for (x in minX..leftEdgeMax) {
+                if (fg[y][x]) {
+                    sumYAtLeft += ny
+                    cntAtLeft++
+                }
+            }
+            for (x in rightEdgeMin..maxX) {
+                if (fg[y][x]) {
+                    sumYAtRight += ny
+                    cntAtRight++
+                }
+            }
+        }
+        val nyAtLeft = if (cntAtLeft > 0) sumYAtLeft / cntAtLeft else 0.5
+        val nyAtRight = if (cntAtRight > 0) sumYAtRight / cntAtRight else 0.5
+
+        if (shift < -0.09) {
+            val isKeepLeft = (tlFill >= 0.25 && maxRunRatio < 0.82) ||
+                (nyAtLeft < 0.16 && maxRunRatio < 0.85)
+            return if (isKeepLeft) "Keep Left" else "Turn Left"
+        }
+        if (shift > 0.09) {
+            val isKeepRight = (trFill >= 0.25 && maxRunRatio < 0.82) ||
+                (nyAtRight < 0.16 && maxRunRatio < 0.85)
+            return if (isKeepRight) "Keep Right" else "Turn Right"
+        }
 
         val totalSide = (leftMass + rightMass).coerceAtLeast(1)
         val sideBias = (rightMass - leftMass).toDouble() / totalSide
