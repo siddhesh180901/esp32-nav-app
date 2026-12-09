@@ -30,6 +30,7 @@ object BleNavManager {
     private const val KEY_LAST_MAC = "last_device_mac"
     private const val KEY_LAST_NAME = "last_device_name"
     private const val KEY_AUTO_RECONNECT = "auto_reconnect_enabled"
+    private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
@@ -286,6 +287,8 @@ object BleNavManager {
         isConnected = false
         isAutoWaiting = false
         HomeSyncManager.setBleConnected(false)
+        HomeSyncManager.setMinimalPowerMode(false)
+        NavNotificationService.setMinimalPowerMode(false)
         try {
             bluetoothGatt?.disconnect()
             bluetoothGatt?.close()
@@ -353,6 +356,17 @@ object BleNavManager {
         }
     }
 
+    private fun handleIncomingEsp32Bytes(data: ByteArray) {
+        // ESP32 sends {0xAB, 0x01, 1} for Minimal Power Saver ON, {0xAB, 0x01, 0} for Detail Mode
+        if (data.size >= 3 && (data[0].toInt() and 0xFF) == 0xAB && (data[1].toInt() and 0xFF) == 0x01) {
+            val minimalOn = ((data[2].toInt() and 0xFF) == 1)
+            HomeSyncManager.setMinimalPowerMode(minimalOn)
+            NavNotificationService.setMinimalPowerMode(minimalOn)
+            val modeText = if (minimalOn) "Connected (Power Saver)" else "Connected"
+            notifyStatus(true, modeText, connectedDeviceName)
+        }
+    }
+
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
@@ -369,6 +383,8 @@ object BleNavManager {
                 writeQueue.clear()
                 isWriting = false
                 HomeSyncManager.setBleConnected(false)
+                HomeSyncManager.setMinimalPowerMode(false)
+                NavNotificationService.setMinimalPowerMode(false)
                 try { gatt.close() } catch (_: Exception) {}
                 if (bluetoothGatt === gatt) {
                     bluetoothGatt = null
@@ -409,17 +425,45 @@ object BleNavManager {
                 val txChar = service.getCharacteristic(UUID.fromString(ChronosProtocol.CHAR_NOTIFY_UUID))
                 if (txChar != null) {
                     gatt.setCharacteristicNotification(txChar, true)
+                    val cccd = txChar.getDescriptor(CCCD_UUID)
+                    if (cccd != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                            @Suppress("DEPRECATION")
+                            gatt.writeDescriptor(cccd)
+                        }
+                    }
                 }
 
-                // BLE connect hotach Auto-Sleep madhun jage kar
                 HomeSyncManager.setBleConnected(true)
                 mainHandler.postDelayed({
                     appContext?.let { HomeSyncManager.start(it) }
-                }, 500L)
+                }, 600L)
             } else {
                 notifyStatus(false, "Chronos service not found on device", connectedDeviceName)
                 closeGattOnly()
             }
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray
+        ) {
+            handleIncomingEsp32Bytes(value)
+        }
+
+        @Deprecated("Deprecated in Java")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic
+        ) {
+            val bytes = characteristic.value ?: return
+            handleIncomingEsp32Bytes(bytes)
         }
 
         override fun onCharacteristicWrite(
