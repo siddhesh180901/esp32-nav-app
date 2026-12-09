@@ -1,57 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep Matte Black Base -->
-    <path
-        android:fillColor="#080A0F"
-        android:pathData="M0,0 H108 V108 H0 Z" />
+    <!-- Metallic Honda Racing Red Base (Full Bleed for S24 One UI G2 Squircle Mask) -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="54"
+                android:startX="0"
+                android:startY="54"
+                android:type="linear">
+                <item android:color="#4D060B" android:offset="0.0" />
+                <item android:color="#8F0F17" android:offset="0.28" />
+                <item android:color="#C61C24" android:offset="0.50" />
+                <item android:color="#8F0F17" android:offset="0.72" />
+                <item android:color="#4D060B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Subtle Dark Hex Tech Badge -->
-    <path
-        android:fillColor="#111520"
-        android:strokeColor="#273043"
-        android:strokeWidth="2"
-        android:pathData="M54,18 L85,34 L85,74 L54,90 L23,74 L23,34 Z" />
+    <!-- Subtle Vertical Depth Vignette -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="108"
+                android:startX="54"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#22000000" android:offset="0.0" />
+                <item android:color="#00000000" android:offset="0.35" />
+                <item android:color="#55000000" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
-    <!-- Left Aerodynamic Wing Blades (Brushed Silver) -->
-    <path
-        android:fillColor="#CBD5E1"
-        android:pathData="M24,44 L44,50 L41,56 L26,51 Z" />
-    <path
-        android:fillColor="#94A3B8"
-        android:pathData="M27,55 L42,59 L40,64 L29,60 Z" />
-    <path
-        android:fillColor="#64748B"
-        android:pathData="M31,64 L41,67 L39,71 L33,68 Z" />
+    <!-- Subtle Drop Shadow for Wing & Navigation Chevron -->
+    <group android:translateY="1.6">
+        <path
+            android:fillColor="#44000000"
+            android:pathData="M34,65 L25,53 Q21.5,48.5 27,45 L85,25 L79,32.5 L33,48.5 Q29.5,50 31.5,53 L39.5,65 Z" />
+        <path
+            android:fillColor="#44000000"
+            android:pathData="M36,51.5 L76,37.5 L71,43.5 L39,55.5 Z" />
+        <path
+            android:fillColor="#44000000"
+            android:pathData="M40,57.5 L68,47.5 L63,53.5 L43,61 Z" />
+        <path
+            android:fillColor="#44000000"
+            android:pathData="M43.5,62.5 L60,56.5 L57,61 L63,65 L41.5,65 Z" />
+        <path
+            android:fillColor="#44000000"
+            android:pathData="M54,72.5 L63.5,84 L54,79.5 L44.5,84 Z" />
+    </group>
 
-    <!-- Right Aerodynamic Wing Blades (Brushed Silver) -->
+    <!-- Crisp Pure White Honda Swept Wing Emblem -->
     <path
-        android:fillColor="#CBD5E1"
-        android:pathData="M84,44 L64,50 L67,56 L82,51 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,65 L25,53 Q21.5,48.5 27,45 L85,25 L79,32.5 L33,48.5 Q29.5,50 31.5,53 L39.5,65 Z" />
     <path
-        android:fillColor="#94A3B8"
-        android:pathData="M81,55 L66,59 L68,64 L79,60 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,51.5 L76,37.5 L71,43.5 L39,55.5 Z" />
     <path
-        android:fillColor="#64748B"
-        android:pathData="M77,64 L67,67 L69,71 L75,68 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M40,57.5 L68,47.5 L63,53.5 L43,61 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43.5,62.5 L60,56.5 L57,61 L63,65 L41.5,65 Z" />
 
-    <!-- Center Forward Navigation Chevron (Honda Racing Crimson) -->
+    <!-- Crisp White Minimal HUD Navigation Chevron -->
     <path
-        android:fillColor="#DC2626"
-        android:pathData="M54,24 L69,68 L54,58 L39,68 Z" />
-
-    <!-- Inner Crisp White Speed Core -->
-    <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M54,34 L61,57 L54,52 L47,57 Z" />
-
-    <!-- Bottom Red Accent Pointer -->
-    <path
-        android:fillColor="#991B1B"
-        android:pathData="M54,66 L61,76 L54,82 L47,76 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,72.5 L63.5,84 L54,79.5 L44.5,84 Z" />
 
 </vector>
