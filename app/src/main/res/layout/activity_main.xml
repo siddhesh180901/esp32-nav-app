@@ -14,7 +14,7 @@
         android:paddingTop="14dp"
         android:paddingBottom="24dp">
 
-        <!-- Top Header: Centered White Honda Wing + Live BLE Pill -->
+        <!-- Top Header: CBR250R + Centered White Honda Wing + Live BLE Pill -->
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="40dp"
@@ -60,25 +60,98 @@
             </com.esp32.navlite.G2CardLayout>
         </RelativeLayout>
 
-        <!-- Hero Card: Metallic Honda Racing Red G2 Squircle + Dual-Ring Speedometer -->
+        <!-- Hero Card: Live Bike Battery Voltage (BVM) + Cranking MIN / Charging MAX -->
         <com.esp32.navlite.G2CardLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="vertical"
-            android:paddingTop="14dp"
-            android:paddingBottom="14dp"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="16dp"
             android:tag="hero_red">
 
-            <com.esp32.navlite.SpeedArcView
-                android:id="@+id/speedArcView"
-                android:layout_width="228dp"
-                android:layout_height="228dp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.16"
+                android:text="BIKE BATTERY (BVM)"
+                android:textColor="#FDE2E4"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvBikeVolt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="--.- V"
+                android:textColor="#FFFFFF"
+                android:textSize="48sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvBikeVoltStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:letterSpacing="0.08"
+                android:text="WAITING FOR ESP32..."
+                android:textColor="#E2E8F0"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="10dp"
+                android:background="#44FFFFFF" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvBikeVoltMin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="CRANK MIN: --.-V"
+                    android:textColor="#F8FAFC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvBikeVoltMax"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="MAX: --.-V"
+                    android:textColor="#F8FAFC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnResetVolt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:background="#33000000"
+                    android:minWidth="52dp"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:text="RESET"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </com.esp32.navlite.G2CardLayout>
 
-        <!-- 2x2 Bento Telemetry Grid (Row 1: MAX + TEMP) -->
+        <!-- 2x2 Bento Telemetry Grid (Row 1: ENGINE TEMP + WEATHER) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -86,13 +159,10 @@
             android:orientation="horizontal">
 
             <com.esp32.navlite.G2CardLayout
-                android:id="@+id/rowMaxSpeed"
                 android:layout_width="0dp"
-                android:layout_height="76dp"
+                android:layout_height="78dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:clickable="true"
-                android:focusable="true"
                 android:gravity="center"
                 android:orientation="vertical"
                 android:padding="10dp"
@@ -101,26 +171,34 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.12"
-                    android:text="MAX"
+                    android:letterSpacing="0.10"
+                    android:text="ENGINE TEMP"
                     android:textColor="#9CA3AF"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/tvMaxSpeed"
+                    android:id="@+id/tvEngineTemp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="0 km/h"
+                    android:layout_marginTop="2dp"
+                    android:text="-- °C"
                     android:textColor="#FFFFFF"
                     android:textSize="20sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvEngineTempStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="NTC READY"
+                    android:textColor="#64748B"
+                    android:textSize="10sp" />
             </com.esp32.navlite.G2CardLayout>
 
             <com.esp32.navlite.G2CardLayout
                 android:layout_width="0dp"
-                android:layout_height="76dp"
+                android:layout_height="78dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:gravity="center"
@@ -161,7 +239,7 @@
 
             <com.esp32.navlite.G2CardLayout
                 android:layout_width="0dp"
-                android:layout_height="72dp"
+                android:layout_height="68dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:gravity="center"
@@ -175,13 +253,13 @@
                     android:layout_height="wrap_content"
                     android:text="AQI --"
                     android:textColor="#FFFFFF"
-                    android:textSize="19sp"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
             </com.esp32.navlite.G2CardLayout>
 
             <com.esp32.navlite.G2CardLayout
                 android:layout_width="0dp"
-                android:layout_height="72dp"
+                android:layout_height="68dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:gravity="center"
@@ -195,12 +273,12 @@
                     android:layout_height="wrap_content"
                     android:text="ALT --"
                     android:textColor="#FFFFFF"
-                    android:textSize="19sp"
+                    android:textSize="18sp"
                     android:textStyle="bold" />
             </com.esp32.navlite.G2CardLayout>
         </LinearLayout>
 
-        <!-- Toggle Card: Auto-Reconnect & GPS Speed -->
+        <!-- HUD Controls & CBR Service Card -->
         <com.esp32.navlite.G2CardLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -209,7 +287,7 @@
             android:paddingLeft="16dp"
             android:paddingRight="16dp"
             android:paddingTop="8dp"
-            android:paddingBottom="8dp"
+            android:paddingBottom="12dp"
             android:tag="card_dark">
 
             <Switch
@@ -227,13 +305,56 @@
                 android:background="#232732" />
 
             <Switch
-                android:id="@+id/switchGpsSpeed"
+                android:id="@+id/switchMinimalMode"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
-                android:checked="true"
-                android:text="GPS Speed"
+                android:checked="false"
+                android:text="OLED Power Saver Mode"
                 android:textColor="#F1F5F9"
                 android:textSize="14sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <com.esp32.navlite.G2CardLayout
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:tag="btn_dark">
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnHudSettings"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@android:color/transparent"
+                        android:text="CALIBRATION"
+                        android:textColor="#E2E8F0"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </com.esp32.navlite.G2CardLayout>
+
+                <com.esp32.navlite.G2CardLayout
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:tag="btn_dark">
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnServiceLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@android:color/transparent"
+                        android:text="SERVICE LOG"
+                        android:textColor="#E2E8F0"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </com.esp32.navlite.G2CardLayout>
+            </LinearLayout>
         </com.esp32.navlite.G2CardLayout>
 
         <!-- Destination Search Input + Quick Maps Button -->
@@ -289,10 +410,10 @@
             </com.esp32.navlite.G2CardLayout>
         </LinearLayout>
 
-        <!-- Primary Action: Metallic Racing Red G2 START BIKE NAV Button -->
+        <!-- Primary Action: START BIKE NAV -->
         <com.esp32.navlite.G2CardLayout
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="52dp"
             android:layout_marginTop="10dp"
             android:gravity="center"
             android:tag="btn_red">
@@ -309,27 +430,11 @@
                 android:textStyle="bold" />
         </com.esp32.navlite.G2CardLayout>
 
-        <!-- Live Compass Strip -->
-        <com.esp32.navlite.G2CardLayout
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="14dp"
-            android:gravity="center"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:tag="card_dark">
-
-            <com.esp32.navlite.CompassTapeView
-                android:id="@+id/compassTapeView"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-        </com.esp32.navlite.G2CardLayout>
-
         <!-- Quick OLED Arrow Test Card -->
         <com.esp32.navlite.G2CardLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="10dp"
