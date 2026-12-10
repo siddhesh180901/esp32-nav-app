@@ -1,6 +1,7 @@
 package com.esp32.navlite
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -9,31 +10,41 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.View
+import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.util.Locale
 
 class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
     companion object {
         private const val PREFS_NAME = "esp32_nav_hud_prefs"
         private const val KEY_AUTO_RECONNECT = "auto_reconnect"
-        private const val KEY_GPS_SPEED = "gps_speed_enabled"
-        private const val KEY_MAX_SPEED = "max_speed_kmh"
+        private const val KEY_BATT_CAL = "batt_calib_factor"
+        private const val KEY_LOW_VOLT = "batt_low_limit"
+        private const val KEY_HOT_TEMP = "engine_hot_limit"
+        private const val KEY_OIL_KM = "svc_oil_km"
+        private const val KEY_CHAIN_KM = "svc_chain_km"
+        private const val KEY_COOLANT_DATE = "svc_coolant_date"
     }
 
     private lateinit var tvBlePill: TextView
-    private lateinit var compassTapeView: CompassTapeView
-    private lateinit var speedArcView: SpeedArcView
-    private lateinit var tvMaxSpeed: TextView
-    private lateinit var rowMaxSpeed: View
+    private lateinit var tvBikeVolt: TextView
+    private lateinit var tvBikeVoltStatus: TextView
+    private lateinit var tvBikeVoltMin: TextView
+    private lateinit var tvBikeVoltMax: TextView
+    private lateinit var btnResetVolt: Button
+
+    private lateinit var tvEngineTemp: TextView
+    private lateinit var tvEngineTempStatus: TextView
     private lateinit var tvCardTemp: TextView
     private lateinit var tvCardCity: TextView
     private lateinit var tvCardAqi: TextView
@@ -44,14 +55,18 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private lateinit var etDestination: EditText
     private lateinit var btnStartNav: Button
     private lateinit var btnOpenMaps: Button
+    private lateinit var btnHudSettings: Button
+    private lateinit var btnServiceLog: Button
     private lateinit var btnScanConnect: Button
     private lateinit var btnDisconnect: Button
     private lateinit var btnNotifAccess: Button
     private lateinit var switchAutoReconnect: Switch
-    private lateinit var switchGpsSpeed: Switch
+    private lateinit var switchMinimalMode: Switch
 
     private var isBleConnected = false
-    private var maxSpeedKmh = 0
+    private var suppressMinimalSwitch = false
+    private var lowVoltLimit = 11.8f
+    private var hotTempLimit = 98
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -73,16 +88,18 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
         bindViews()
         loadPreferences()
-        HomeSyncManager.setBatterySaverEnabled(!switchGpsSpeed.isChecked)
         HomeSyncManager.start(applicationContext)
 
-        rowMaxSpeed.setOnClickListener {
-            maxSpeedKmh = 0
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putInt(KEY_MAX_SPEED, 0).apply()
-            tvMaxSpeed.text = "0 km/h"
-            Toast.makeText(this, "Max speed reset", Toast.LENGTH_SHORT).show()
+        btnResetVolt.setOnClickListener {
+            if (BleNavManager.sendRemoteCommand("RST_BATT")) {
+                Toast.makeText(this, "Battery Min/Max reset", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Connect ESP32 first", Toast.LENGTH_SHORT).show()
+            }
         }
+
+        btnHudSettings.setOnClickListener { showHudCalibrationDialog() }
+        btnServiceLog.setOnClickListener { showServiceLogDialog() }
 
         etDestination.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -93,21 +110,10 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             }
         }
 
-        btnStartNav.setOnClickListener {
-            launchDirectBikeNavigation()
-        }
-
-        btnOpenMaps.setOnClickListener {
-            openGoogleMapsApp()
-        }
-
-        btnScanConnect.setOnClickListener {
-            ensureBlePermissionsAndConnect()
-        }
-
-        btnDisconnect.setOnClickListener {
-            BleNavManager.disconnect()
-        }
+        btnStartNav.setOnClickListener { launchDirectBikeNavigation() }
+        btnOpenMaps.setOnClickListener { openGoogleMapsApp() }
+        btnScanConnect.setOnClickListener { ensureBlePermissionsAndConnect() }
+        btnDisconnect.setOnClickListener { BleNavManager.disconnect() }
 
         btnNotifAccess.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -117,17 +123,20 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY_AUTO_RECONNECT, isChecked).apply()
             if (isChecked && !isBleConnected) {
-                triggerAutoReconnect()
+                BleNavManager.ensureAutoReconnect(this)
             }
         }
 
-        switchGpsSpeed.setOnCheckedChangeListener { _, isChecked ->
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_GPS_SPEED, isChecked).apply()
-            HomeSyncManager.setBatterySaverEnabled(!isChecked)
-            if (!isChecked) {
-                speedArcView.setSpeed(0)
+        switchMinimalMode.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressMinimalSwitch) return@setOnCheckedChangeListener
+            if (!isBleConnected) {
+                suppressMinimalSwitch = true
+                switchMinimalMode.isChecked = false
+                suppressMinimalSwitch = false
+                Toast.makeText(this, "Connect ESP32 first", Toast.LENGTH_SHORT).show()
+                return@setOnCheckedChangeListener
             }
+            BleNavManager.sendRemoteCommand(if (isChecked) "MIN_ON" else "MIN_OFF")
         }
 
         findViewById<Button>(R.id.btnTestLeft).setOnClickListener {
@@ -170,10 +179,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
     private fun bindViews() {
         tvBlePill = findViewById(R.id.tvBlePill)
-        compassTapeView = findViewById(R.id.compassTapeView)
-        speedArcView = findViewById(R.id.speedArcView)
-        tvMaxSpeed = findViewById(R.id.tvMaxSpeed)
-        rowMaxSpeed = findViewById(R.id.rowMaxSpeed)
+        tvBikeVolt = findViewById(R.id.tvBikeVolt)
+        tvBikeVoltStatus = findViewById(R.id.tvBikeVoltStatus)
+        tvBikeVoltMin = findViewById(R.id.tvBikeVoltMin)
+        tvBikeVoltMax = findViewById(R.id.tvBikeVoltMax)
+        btnResetVolt = findViewById(R.id.btnResetVolt)
+
+        tvEngineTemp = findViewById(R.id.tvEngineTemp)
+        tvEngineTempStatus = findViewById(R.id.tvEngineTempStatus)
         tvCardTemp = findViewById(R.id.tvCardTemp)
         tvCardCity = findViewById(R.id.tvCardCity)
         tvCardAqi = findViewById(R.id.tvCardAqi)
@@ -184,19 +197,122 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         etDestination = findViewById(R.id.etDestination)
         btnStartNav = findViewById(R.id.btnStartNav)
         btnOpenMaps = findViewById(R.id.btnOpenMaps)
+        btnHudSettings = findViewById(R.id.btnHudSettings)
+        btnServiceLog = findViewById(R.id.btnServiceLog)
         btnScanConnect = findViewById(R.id.btnScanConnect)
         btnDisconnect = findViewById(R.id.btnDisconnect)
         btnNotifAccess = findViewById(R.id.btnNotifAccess)
         switchAutoReconnect = findViewById(R.id.switchAutoReconnect)
-        switchGpsSpeed = findViewById(R.id.switchGpsSpeed)
+        switchMinimalMode = findViewById(R.id.switchMinimalMode)
     }
 
     private fun loadPreferences() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         switchAutoReconnect.isChecked = prefs.getBoolean(KEY_AUTO_RECONNECT, true)
-        switchGpsSpeed.isChecked = prefs.getBoolean(KEY_GPS_SPEED, true)
-        maxSpeedKmh = prefs.getInt(KEY_MAX_SPEED, 0)
-        tvMaxSpeed.text = "$maxSpeedKmh km/h"
+        lowVoltLimit = prefs.getFloat(KEY_LOW_VOLT, 11.8f)
+        hotTempLimit = prefs.getInt(KEY_HOT_TEMP, 98)
+    }
+
+    private fun showHudCalibrationDialog() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val calVal = prefs.getFloat(KEY_BATT_CAL, 5.70f)
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+
+        val etCal = EditText(this).apply {
+            hint = "Battery Calib Factor (e.g. 5.70)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(String.format(Locale.US, "%.2f", calVal))
+        }
+        val etLowV = EditText(this).apply {
+            hint = "Low Battery Alert V (e.g. 11.8)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(String.format(Locale.US, "%.1f", lowVoltLimit))
+        }
+        val etHotC = EditText(this).apply {
+            hint = "High Engine Temp °C (e.g. 98)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(hotTempLimit.toString())
+        }
+
+        container.addView(TextView(this).apply { text = "BVM Calibration Ratio:" })
+        container.addView(etCal)
+        container.addView(TextView(this).apply { text = "\nLow Battery Warning (V):" })
+        container.addView(etLowV)
+        container.addView(TextView(this).apply { text = "\nEngine High Temp Alert (°C):" })
+        container.addView(etHotC)
+
+        AlertDialog.Builder(this)
+            .setTitle("HUD Calibration & Limits")
+            .setView(container)
+            .setPositiveButton("Save & Sync") { _, _ ->
+                val newCal = etCal.text.toString().toFloatOrNull() ?: calVal
+                val newLow = etLowV.text.toString().toFloatOrNull() ?: lowVoltLimit
+                val newHot = etHotC.text.toString().toIntOrNull() ?: hotTempLimit
+
+                lowVoltLimit = newLow
+                hotTempLimit = newHot
+                prefs.edit()
+                    .putFloat(KEY_BATT_CAL, newCal)
+                    .putFloat(KEY_LOW_VOLT, newLow)
+                    .putInt(KEY_HOT_TEMP, newHot)
+                    .apply()
+
+                if (isBleConnected) {
+                    BleNavManager.sendRemoteCommand(String.format(Locale.US, "CAL:%.2f", newCal))
+                    BleNavManager.sendRemoteCommand(String.format(Locale.US, "LIM:%.1f|%d", newLow, newHot))
+                    Toast.makeText(this, "Synced to ESP32!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Saved locally (connect ESP32 to sync)", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showServiceLogDialog() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+
+        val etOil = EditText(this).apply {
+            hint = "e.g. 42,500 km (Next +3500 km)"
+            setText(prefs.getString(KEY_OIL_KM, ""))
+        }
+        val etChain = EditText(this).apply {
+            hint = "e.g. 43,100 km (Every 500 km)"
+            setText(prefs.getString(KEY_CHAIN_KM, ""))
+        }
+        val etCoolant = EditText(this).apply {
+            hint = "e.g. Dec 2026 / Battery Date"
+            setText(prefs.getString(KEY_COOLANT_DATE, ""))
+        }
+
+        container.addView(TextView(this).apply { text = "Last Engine Oil Change (km):" })
+        container.addView(etOil)
+        container.addView(TextView(this).apply { text = "\nLast Chain Clean & Lube (km):" })
+        container.addView(etChain)
+        container.addView(TextView(this).apply { text = "\nCoolant / Battery / Air Filter Note:" })
+        container.addView(etCoolant)
+
+        AlertDialog.Builder(this)
+            .setTitle("CBR250R Service Log")
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit()
+                    .putString(KEY_OIL_KM, etOil.text.toString().trim())
+                    .putString(KEY_CHAIN_KM, etChain.text.toString().trim())
+                    .putString(KEY_COOLANT_DATE, etCoolant.text.toString().trim())
+                    .apply()
+                Toast.makeText(this, "CBR250R service log saved", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun launchDirectBikeNavigation() {
@@ -227,24 +343,9 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             startActivity(launchIntent)
         } else {
             try {
-                val uri = Uri.parse("geo:0,0?q=")
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")))
             } catch (_: Exception) {
                 Toast.makeText(this, "Google Maps not installed", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun triggerAutoReconnect() {
-        try {
-            val method = BleNavManager::class.java.getMethod("ensureAutoReconnect", Context::class.java)
-            method.invoke(BleNavManager, this)
-        } catch (_: Exception) {
-            val bleGranted = requiredBlePermissions().all {
-                ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-            }
-            if (bleGranted && !isBleConnected) {
-                BleNavManager.startScanAndConnect(this)
             }
         }
     }
@@ -253,11 +354,10 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         super.onResume()
         BleNavManager.setListener(this)
         updateNotificationAccessStatus()
-        HomeSyncManager.setBatterySaverEnabled(!switchGpsSpeed.isChecked)
         HomeSyncManager.setUiVisible(true)
         HomeSyncManager.start(applicationContext)
         if (switchAutoReconnect.isChecked && !isBleConnected) {
-            triggerAutoReconnect()
+            BleNavManager.ensureAutoReconnect(this)
         }
     }
 
@@ -265,17 +365,91 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         super.onPause()
         HomeSyncManager.setUiVisible(false)
     }
-    
+
+    override fun onDestroy() {
+        super.onDestroy()
+        BleNavManager.setListener(null)
+    }
+
     override fun onStatusChanged(connected: Boolean, statusText: String, deviceName: String) {
         isBleConnected = connected
-        val ecoTag = if (HomeSyncManager.isBatterySaverActive()) " [ECO]" else ""
-        tvBleStatus.text = "BLE ($deviceName): $statusText$ecoTag"
+        tvBleStatus.text = "BLE ($deviceName): $statusText"
         if (connected) {
-            tvBlePill.text = "● CONNECTED"
+            tvBlePill.text = if (HomeSyncManager.isBatterySaverActive()) "● ECO ON" else "● CONNECTED"
             tvBlePill.setTextColor(0xFF34D399.toInt())
         } else {
             tvBlePill.text = "● STANDBY"
             tvBlePill.setTextColor(0xFF94A3B8.toInt())
+            tvBikeVolt.text = "--.- V"
+            tvBikeVoltStatus.text = "WAITING FOR ESP32..."
+            tvBikeVoltStatus.setTextColor(0xFFE2E8F0.toInt())
+        }
+    }
+
+    override fun onTelemetryUpdated(telemetry: BikeTelemetry) {
+        if (switchMinimalMode.isChecked != telemetry.minimalMode) {
+            suppressMinimalSwitch = true
+            switchMinimalMode.isChecked = telemetry.minimalMode
+            suppressMinimalSwitch = false
+        }
+
+        if (!isBleConnected) return
+
+        val v = telemetry.voltNow
+        if (v >= 1.0f) {
+            tvBikeVolt.text = String.format(Locale.US, "%.1f V", v)
+            when {
+                v > 14.8f -> {
+                    tvBikeVoltStatus.text = "OVERCHARGE ALERT!"
+                    tvBikeVoltStatus.setTextColor(0xFFFCA5A5.toInt())
+                }
+                v >= 13.4f -> {
+                    tvBikeVoltStatus.text = "CHARGING OK"
+                    tvBikeVoltStatus.setTextColor(0xFF6EE7B7.toInt())
+                }
+                v >= lowVoltLimit -> {
+                    tvBikeVoltStatus.text = "KEY ON (IDLE)"
+                    tvBikeVoltStatus.setTextColor(0xFFFDE68A.toInt())
+                }
+                else -> {
+                    tvBikeVoltStatus.text = "LOW BATTERY!"
+                    tvBikeVoltStatus.setTextColor(0xFFFCA5A5.toInt())
+                }
+            }
+        } else {
+            tvBikeVolt.text = "--.- V"
+            tvBikeVoltStatus.text = "SENSOR IDLE"
+            tvBikeVoltStatus.setTextColor(0xFFE2E8F0.toInt())
+        }
+
+        tvBikeVoltMin.text = if (telemetry.voltMin >= 1.0f) {
+            String.format(Locale.US, "CRANK MIN: %.1fV", telemetry.voltMin)
+        } else {
+            "CRANK MIN: --.-V"
+        }
+
+        tvBikeVoltMax.text = if (telemetry.voltMax >= 1.0f) {
+            String.format(Locale.US, "MAX: %.1fV", telemetry.voltMax)
+        } else {
+            "MAX: --.-V"
+        }
+
+        if (telemetry.engineTempC >= 0) {
+            tvEngineTemp.text = "${telemetry.engineTempC} °C"
+            if (telemetry.engineTempC >= hotTempLimit) {
+                tvEngineTemp.setTextColor(0xFFF87171.toInt())
+                tvEngineTempStatus.text = "HIGH TEMP!"
+                tvEngineTempStatus.setTextColor(0xFFF87171.toInt())
+            } else {
+                tvEngineTemp.setTextColor(0xFFFFFFFF.toInt())
+                tvEngineTempStatus.text = "COOLANT OK"
+                tvEngineTempStatus.setTextColor(0xFF34D399.toInt())
+            }
+        } else {
+            tvEngineTemp.text = "-- °C"
+            tvEngineTemp.setTextColor(0xFFFFFFFF.toInt())
+            tvEngineTempStatus.text = "NTC READY"
+            tvEngineTempStatus.setTextColor(0xFF64748B.toInt())
         }
     }
 
@@ -290,10 +464,8 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             val temp = metaParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "--"
             val city = metaParts.getOrNull(2)?.takeIf { it.isNotBlank() } ?: "Locating..."
             val weather = metaParts.getOrNull(3)?.takeIf { it.isNotBlank() } ?: ""
-            val spd = metaParts.getOrNull(4)?.toIntOrNull() ?: 0
 
             val headParts = etaMeta.split("|")
-            val heading = headParts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "NE"
             val alt = headParts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "--"
             val aqi = headParts.getOrNull(2)?.takeIf { it.isNotBlank() } ?: "--"
 
@@ -301,18 +473,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             tvCardCity.text = city
             tvCardAqi.text = "AQI $aqi"
             tvCardAlt.text = "ALT $alt"
-
-            compassTapeView.setHeading(heading)
-
-            val showSpd = if (switchGpsSpeed.isChecked && !HomeSyncManager.isBatterySaverActive()) spd else 0
-            speedArcView.setSpeed(showSpd)
-
-            if (showSpd > maxSpeedKmh) {
-                maxSpeedKmh = showSpd
-                tvMaxSpeed.text = "$maxSpeedKmh km/h"
-                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit().putInt(KEY_MAX_SPEED, maxSpeedKmh).apply()
-            }
         }
     }
 
@@ -330,7 +490,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private fun ensureBlePermissionsAndConnect() {
         val permsToAsk = mutableListOf<String>()
         permsToAsk.addAll(requiredBlePermissions())
-        permsToAsk.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        permsToAsk.add(Manifest.permission.ACCESS_COARSE_LOCATION)
 
         val missing = permsToAsk.distinct().filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
