@@ -18,12 +18,21 @@ import androidx.core.content.ContextCompat
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 
+data class BikeTelemetry(
+    val voltNow: Float = 0f,
+    val voltMin: Float = 0f,
+    val voltMax: Float = 0f,
+    val engineTempC: Int = -1,
+    val minimalMode: Boolean = false
+)
+
 @SuppressLint("MissingPermission")
 object BleNavManager {
 
     interface Listener {
         fun onStatusChanged(connected: Boolean, statusText: String, deviceName: String)
         fun onNavPreviewUpdated(preview: String)
+        fun onTelemetryUpdated(telemetry: BikeTelemetry) {}
     }
 
     private const val PREFS_NAME = "esp32_nav_ble_prefs"
@@ -46,6 +55,7 @@ object BleNavManager {
     private var connectedDeviceName = "ESP32 Nav"
     private var lastStatusText = "Disconnected"
     private var btReceiverRegistered = false
+    private var latestTelemetry = BikeTelemetry()
 
     private val writeQueue = ConcurrentLinkedQueue<ByteArray>()
     private var isWriting = false
@@ -149,7 +159,12 @@ object BleNavManager {
     fun setListener(l: Listener?) {
         listener = l
         notifyStatus(isConnected, lastStatusText, connectedDeviceName)
+        if (l != null) {
+            mainHandler.post { l.onTelemetryUpdated(latestTelemetry) }
+        }
     }
+
+    fun isDeviceConnected(): Boolean = isConnected
 
     fun ensureAutoReconnect(context: Context) {
         initContext(context)
@@ -286,9 +301,11 @@ object BleNavManager {
         writeChar = null
         isConnected = false
         isAutoWaiting = false
+        latestTelemetry = BikeTelemetry()
         HomeSyncManager.setBleConnected(false)
         HomeSyncManager.setMinimalPowerMode(false)
         NavNotificationService.setMinimalPowerMode(false)
+        mainHandler.post { listener?.onTelemetryUpdated(latestTelemetry) }
         try {
             bluetoothGatt?.disconnect()
             bluetoothGatt?.close()
@@ -302,6 +319,24 @@ object BleNavManager {
         stopActiveScan()
         closeGattOnly()
         notifyStatus(false, "Disconnected", connectedDeviceName)
+    }
+
+    fun sendRemoteCommand(cmd: String): Boolean {
+        if (!isConnected || writeChar == null || bluetoothGatt == null) return false
+        val nav = NavData(
+            active = true,
+            distance = "",
+            directions = "#CMD#",
+            title = cmd,
+            duration = "",
+            eta = ""
+        )
+        val frame = ChronosProtocol.buildNavFrame(nav)
+        val maxPayload = (currentMtu - 3).coerceAtLeast(20)
+        val chunks = ChronosProtocol.splitIntoBleChunks(frame, maxPayload)
+        chunks.forEach { writeQueue.add(it) }
+        drainQueue()
+        return true
     }
 
     fun sendNavigation(nav: NavData, force: Boolean = false) {
@@ -357,13 +392,33 @@ object BleNavManager {
     }
 
     private fun handleIncomingEsp32Bytes(data: ByteArray) {
-        // ESP32 sends {0xAB, 0x01, 1} for Minimal Power Saver ON, {0xAB, 0x01, 0} for Detail Mode
-        if (data.size >= 3 && (data[0].toInt() and 0xFF) == 0xAB && (data[1].toInt() and 0xFF) == 0x01) {
+        if (data.size < 3 || (data[0].toInt() and 0xFF) != 0xAB) return
+        val packetType = data[1].toInt() and 0xFF
+
+        if (packetType == 0x01) {
+            // Minimal Power Saver Sync
             val minimalOn = ((data[2].toInt() and 0xFF) == 1)
             HomeSyncManager.setMinimalPowerMode(minimalOn)
             NavNotificationService.setMinimalPowerMode(minimalOn)
+            latestTelemetry = latestTelemetry.copy(minimalMode = minimalOn)
             val modeText = if (minimalOn) "Connected (Power Saver)" else "Connected"
             notifyStatus(true, modeText, connectedDeviceName)
+            mainHandler.post { listener?.onTelemetryUpdated(latestTelemetry) }
+        } else if (packetType == 0x02 && data.size >= 9) {
+            // Live Bike Telemetry: vNow, vMin, vMax (x100) + Engine NTC Temp (°C or 0xFF)
+            val vNow = (((data[2].toInt() and 0xFF) shl 8) or (data[3].toInt() and 0xFF)) / 100f
+            val vMin = (((data[4].toInt() and 0xFF) shl 8) or (data[5].toInt() and 0xFF)) / 100f
+            val vMax = (((data[6].toInt() and 0xFF) shl 8) or (data[7].toInt() and 0xFF)) / 100f
+            val tRaw = data[8].toInt() and 0xFF
+            val tEng = if (tRaw == 0xFF) -1 else tRaw
+
+            latestTelemetry = latestTelemetry.copy(
+                voltNow = vNow,
+                voltMin = vMin,
+                voltMax = vMax,
+                engineTempC = tEng
+            )
+            mainHandler.post { listener?.onTelemetryUpdated(latestTelemetry) }
         }
     }
 
@@ -382,9 +437,11 @@ object BleNavManager {
                 writeChar = null
                 writeQueue.clear()
                 isWriting = false
+                latestTelemetry = BikeTelemetry()
                 HomeSyncManager.setBleConnected(false)
                 HomeSyncManager.setMinimalPowerMode(false)
                 NavNotificationService.setMinimalPowerMode(false)
+                mainHandler.post { listener?.onTelemetryUpdated(latestTelemetry) }
                 try { gatt.close() } catch (_: Exception) {}
                 if (bluetoothGatt === gatt) {
                     bluetoothGatt = null
