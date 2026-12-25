@@ -10,12 +10,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -25,6 +30,7 @@ import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
@@ -36,9 +42,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         private const val KEY_LOW_VOLT = "batt_low_limit"
         private const val KEY_HOT_TEMP = "engine_hot_limit"
         private const val KEY_OTA_IP = "esp32_ota_ip"
-        private const val KEY_OIL_KM = "svc_oil_km"
-        private const val KEY_CHAIN_KM = "svc_chain_km"
-        private const val KEY_COOLANT_DATE = "svc_coolant_date"
     }
 
     // Tabs
@@ -60,6 +63,8 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private lateinit var tvBikeVoltMax: TextView
     private lateinit var btnResetVolt: Button
     private lateinit var tvRideSummary: TextView
+    private lateinit var cardHomeServiceAlert: View
+    private lateinit var tvHomeServiceAlert: TextView
     private lateinit var tvEngineTemp: TextView
     private lateinit var tvEngineTempStatus: TextView
     private lateinit var tvCardTemp: TextView
@@ -75,16 +80,47 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private lateinit var btnOpenMaps: Button
     private lateinit var btnNearestPump: Button
 
-    // Data Views
+    // Data Header & Sub-Tabs
+    private lateinit var btnImportCsv: Button
     private lateinit var btnExportCsv: Button
-    private lateinit var btnSubHealth: Button
     private lateinit var btnSubStats: Button
     private lateinit var btnSubFuel: Button
     private lateinit var btnSubService: Button
-    private lateinit var panelHealth: View
-    private lateinit var panelPhase2: View
+    private lateinit var btnSubHealth: Button
+    private lateinit var panelStats: View
+    private lateinit var panelFuel: View
     private lateinit var panelService: View
-    private lateinit var tvPhase2Title: TextView
+    private lateinit var panelHealth: View
+
+    // Stats Views
+    private lateinit var btnStats1M: Button
+    private lateinit var btnStats3M: Button
+    private lateinit var btnStats1Y: Button
+    private lateinit var btnStatsAll: Button
+    private lateinit var tvStatAvgMileage: TextView
+    private lateinit var tvStatLastMileage: TextView
+    private lateinit var tvStatFuelCostKm: TextView
+    private lateinit var tvStatTotalCostKm: TextView
+    private lateinit var tvStatTotalsRow: TextView
+    private lateinit var tvStatBestWorstRow: TextView
+    private lateinit var chartMileageTrend: HealthChartView
+    private lateinit var chartMonthlySpend: MonthlySpendBarView
+    private lateinit var chartExpenseBreakdown: ExpenseBreakdownBarView
+    private lateinit var tvBreakdownLegend: TextView
+
+    // Fuel Views
+    private lateinit var tvFuelCurrentOdo: TextView
+    private lateinit var tvFuelLastAgo: TextView
+    private lateinit var btnAddPetrol: Button
+    private lateinit var fuelListContainer: LinearLayout
+
+    // Service Views
+    private lateinit var btnAddReminder: Button
+    private lateinit var reminderListContainer: LinearLayout
+    private lateinit var btnAddExpense: Button
+    private lateinit var expenseListContainer: LinearLayout
+
+    // Health Views
     private lateinit var btnFilterRide: Button
     private lateinit var btnFilterToday: Button
     private lateinit var btnFilterWeek: Button
@@ -97,8 +133,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private lateinit var tvTempStatsRow: TextView
     private lateinit var tvHealthLogs: TextView
     private lateinit var btnClearHealthLogs: Button
-    private lateinit var tvServiceSummary: TextView
-    private lateinit var btnServiceLog: Button
 
     // Setting Views
     private lateinit var btnInt5m: Button
@@ -124,6 +158,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private var hotTempLimit = 70
     private var lastTelemetry = BikeTelemetry()
     private var healthFilterMode = HealthLogManager.FILTER_LAST_RIDE
+    private var statsRangeMode = FuelServiceManager.RANGE_ALL
     private var activeTabIdx = 0
 
     private val permissionLauncher = registerForActivityResult(
@@ -146,12 +181,12 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
         bindViews()
         loadPreferences()
+        FuelServiceManager.ensureDefaultReminders(this)
         setupBottomTabs()
         setupDataSubTabs()
         setupSettingControls()
         setupNavControls()
-        refreshServiceSummary()
-        refreshHealthCharts()
+        refreshAllDataPanels()
 
         HomeSyncManager.start(applicationContext)
 
@@ -166,7 +201,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         btnHomeConnect.setOnClickListener {
             if (isBleConnected) BleNavManager.disconnect() else ensureBlePermissionsAndConnect()
         }
+
+        cardHomeServiceAlert.setOnClickListener {
+            switchMainTab(2)
+            selectDataSubTab(2)
+        }
     }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
 
     private fun bindViews() {
         tabHome = findViewById(R.id.tabHome)
@@ -186,6 +228,8 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         tvBikeVoltMax = findViewById(R.id.tvBikeVoltMax)
         btnResetVolt = findViewById(R.id.btnResetVolt)
         tvRideSummary = findViewById(R.id.tvRideSummary)
+        cardHomeServiceAlert = findViewById(R.id.cardHomeServiceAlert)
+        tvHomeServiceAlert = findViewById(R.id.tvHomeServiceAlert)
         tvEngineTemp = findViewById(R.id.tvEngineTemp)
         tvEngineTempStatus = findViewById(R.id.tvEngineTempStatus)
         tvCardTemp = findViewById(R.id.tvCardTemp)
@@ -200,15 +244,42 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         btnOpenMaps = findViewById(R.id.btnOpenMaps)
         btnNearestPump = findViewById(R.id.btnNearestPump)
 
+        btnImportCsv = findViewById(R.id.btnImportCsv)
         btnExportCsv = findViewById(R.id.btnExportCsv)
-        btnSubHealth = findViewById(R.id.btnSubHealth)
         btnSubStats = findViewById(R.id.btnSubStats)
         btnSubFuel = findViewById(R.id.btnSubFuel)
         btnSubService = findViewById(R.id.btnSubService)
-        panelHealth = findViewById(R.id.panelHealth)
-        panelPhase2 = findViewById(R.id.panelPhase2)
+        btnSubHealth = findViewById(R.id.btnSubHealth)
+        panelStats = findViewById(R.id.panelStats)
+        panelFuel = findViewById(R.id.panelFuel)
         panelService = findViewById(R.id.panelService)
-        tvPhase2Title = findViewById(R.id.tvPhase2Title)
+        panelHealth = findViewById(R.id.panelHealth)
+
+        btnStats1M = findViewById(R.id.btnStats1M)
+        btnStats3M = findViewById(R.id.btnStats3M)
+        btnStats1Y = findViewById(R.id.btnStats1Y)
+        btnStatsAll = findViewById(R.id.btnStatsAll)
+        tvStatAvgMileage = findViewById(R.id.tvStatAvgMileage)
+        tvStatLastMileage = findViewById(R.id.tvStatLastMileage)
+        tvStatFuelCostKm = findViewById(R.id.tvStatFuelCostKm)
+        tvStatTotalCostKm = findViewById(R.id.tvStatTotalCostKm)
+        tvStatTotalsRow = findViewById(R.id.tvStatTotalsRow)
+        tvStatBestWorstRow = findViewById(R.id.tvStatBestWorstRow)
+        chartMileageTrend = findViewById(R.id.chartMileageTrend)
+        chartMonthlySpend = findViewById(R.id.chartMonthlySpend)
+        chartExpenseBreakdown = findViewById(R.id.chartExpenseBreakdown)
+        tvBreakdownLegend = findViewById(R.id.tvBreakdownLegend)
+
+        tvFuelCurrentOdo = findViewById(R.id.tvFuelCurrentOdo)
+        tvFuelLastAgo = findViewById(R.id.tvFuelLastAgo)
+        btnAddPetrol = findViewById(R.id.btnAddPetrol)
+        fuelListContainer = findViewById(R.id.fuelListContainer)
+
+        btnAddReminder = findViewById(R.id.btnAddReminder)
+        reminderListContainer = findViewById(R.id.reminderListContainer)
+        btnAddExpense = findViewById(R.id.btnAddExpense)
+        expenseListContainer = findViewById(R.id.expenseListContainer)
+
         btnFilterRide = findViewById(R.id.btnFilterRide)
         btnFilterToday = findViewById(R.id.btnFilterToday)
         btnFilterWeek = findViewById(R.id.btnFilterWeek)
@@ -221,8 +292,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         tvTempStatsRow = findViewById(R.id.tvTempStatsRow)
         tvHealthLogs = findViewById(R.id.tvHealthLogs)
         btnClearHealthLogs = findViewById(R.id.btnClearHealthLogs)
-        tvServiceSummary = findViewById(R.id.tvServiceSummary)
-        btnServiceLog = findViewById(R.id.btnServiceLog)
 
         btnInt5m = findViewById(R.id.btnInt5m)
         btnInt15m = findViewById(R.id.btnInt15m)
@@ -274,18 +343,25 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         navData.setTextColor(if (idx == 2) activeColor else idleColor)
         navSetting.setTextColor(if (idx == 3) activeColor else idleColor)
 
-        if (idx == 2) {
-            refreshHealthCharts()
-            refreshServiceSummary()
-        }
+        if (idx == 0) refreshHomeDueBadge()
+        if (idx == 2) refreshAllDataPanels()
     }
 
     private fun setupDataSubTabs() {
-        btnSubHealth.setOnClickListener { selectDataSubTab(0) }
-        btnSubStats.setOnClickListener { selectDataSubTab(1) }
-        btnSubFuel.setOnClickListener { selectDataSubTab(2) }
-        btnSubService.setOnClickListener { selectDataSubTab(3) }
+        btnSubStats.setOnClickListener { selectDataSubTab(0) }
+        btnSubFuel.setOnClickListener { selectDataSubTab(1) }
+        btnSubService.setOnClickListener { selectDataSubTab(2) }
+        btnSubHealth.setOnClickListener { selectDataSubTab(3) }
         selectDataSubTab(0)
+
+        btnStats1M.setOnClickListener { setStatsRange(FuelServiceManager.RANGE_1M) }
+        btnStats3M.setOnClickListener { setStatsRange(FuelServiceManager.RANGE_3M) }
+        btnStats1Y.setOnClickListener { setStatsRange(FuelServiceManager.RANGE_1Y) }
+        btnStatsAll.setOnClickListener { setStatsRange(FuelServiceManager.RANGE_ALL) }
+
+        btnAddPetrol.setOnClickListener { showAddPetrolDialog() }
+        btnAddReminder.setOnClickListener { showAddReminderDialog() }
+        btnAddExpense.setOnClickListener { showAddExpenseDialog() }
 
         btnFilterRide.setOnClickListener { setHealthFilter(HealthLogManager.FILTER_LAST_RIDE) }
         btnFilterToday.setOnClickListener { setHealthFilter(HealthLogManager.FILTER_TODAY) }
@@ -299,10 +375,9 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
                 Toast.makeText(this, "Connect ESP32 first (Long-press for preview)", Toast.LENGTH_SHORT).show()
             }
         }
-
         btnLogNow.setOnLongClickListener {
             HealthLogManager.insertDemoPreview(this)
-            Toast.makeText(this, "Demo ride preview added (Tap CLEAR to remove)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Demo ride preview added", Toast.LENGTH_SHORT).show()
             refreshHealthCharts()
             true
         }
@@ -310,38 +385,35 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         btnClearHealthLogs.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Clear Health Logs?")
-                .setMessage("Delete all saved Battery & Engine Temp graph records?")
+                .setMessage("Delete all saved Battery & Engine Temp records?")
                 .setPositiveButton("Clear") { _, _ ->
                     HealthLogManager.clearAll(this)
                     refreshHealthCharts()
-                    Toast.makeText(this, "Logs cleared", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
         }
 
         btnExportCsv.setOnClickListener {
-            val csv = HealthLogManager.buildCsvExport(this)
+            val csv = FuelServiceManager.buildFullBackupCsv(this)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "CBR250R_Health_Logs.csv")
+                putExtra(Intent.EXTRA_SUBJECT, "CBR250R_Full_Backup.csv")
                 putExtra(Intent.EXTRA_TEXT, csv)
             }
-            startActivity(Intent.createChooser(sendIntent, "Export CBR250R Health CSV"))
+            startActivity(Intent.createChooser(sendIntent, "Backup CBR250R CSV"))
         }
 
-        btnServiceLog.setOnClickListener { showServiceLogDialog() }
+        btnImportCsv.setOnClickListener { showImportCsvDialog() }
     }
 
     private fun selectDataSubTab(subIdx: Int) {
-        panelHealth.visibility = if (subIdx == 0) View.VISIBLE else View.GONE
-        panelPhase2.visibility = if (subIdx == 1 || subIdx == 2) View.VISIBLE else View.GONE
-        panelService.visibility = if (subIdx == 3) View.VISIBLE else View.GONE
+        panelStats.visibility = if (subIdx == 0) View.VISIBLE else View.GONE
+        panelFuel.visibility = if (subIdx == 1) View.VISIBLE else View.GONE
+        panelService.visibility = if (subIdx == 2) View.VISIBLE else View.GONE
+        panelHealth.visibility = if (subIdx == 3) View.VISIBLE else View.GONE
 
-        if (subIdx == 1) tvPhase2Title.text = "STATS & MILEAGE CHARTS (PHASE 2)"
-        if (subIdx == 2) tvPhase2Title.text = "PETROL ENTRY LOG (PHASE 2)"
-
-        val btns = listOf(btnSubHealth, btnSubStats, btnSubFuel, btnSubService)
+        val btns = listOf(btnSubStats, btnSubFuel, btnSubService, btnSubHealth)
         btns.forEachIndexed { i, b ->
             if (i == subIdx) {
                 b.setBackgroundColor(0xFFB51720.toInt())
@@ -352,6 +424,528 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             }
         }
     }
+
+    private fun setStatsRange(mode: Int) {
+        statsRangeMode = mode
+        val btns = listOf(btnStats1M, btnStats3M, btnStats1Y, btnStatsAll)
+        btns.forEachIndexed { i, b ->
+            if (i == mode) {
+                b.setBackgroundColor(0xFF334155.toInt())
+                b.setTextColor(0xFFFFFFFF.toInt())
+            } else {
+                b.setBackgroundColor(0xFF16181E.toInt())
+                b.setTextColor(0xFF94A3B8.toInt())
+            }
+        }
+        refreshStatsPanel()
+    }
+
+    private fun refreshAllDataPanels() {
+        refreshHomeDueBadge()
+        refreshStatsPanel()
+        refreshFuelPanel()
+        refreshServicePanel()
+        refreshHealthCharts()
+    }
+
+    private fun refreshHomeDueBadge() {
+        val dueMsg = FuelServiceManager.getTopDueAlertForHome(this)
+        if (dueMsg != null) {
+            cardHomeServiceAlert.visibility = View.VISIBLE
+            tvHomeServiceAlert.text = dueMsg
+        } else {
+            cardHomeServiceAlert.visibility = View.GONE
+        }
+    }
+
+    // ---------------- STATS PANEL ----------------
+
+    private fun refreshStatsPanel() {
+        val s = FuelServiceManager.computeStats(this, statsRangeMode)
+
+        tvStatAvgMileage.text = s.avgMileage?.let { String.format(Locale.US, "%.1f km/L", it) } ?: "-- km/L"
+        tvStatLastMileage.text = s.lastMileage?.let { String.format(Locale.US, "Last: %.1f km/L", it) } ?: "Add 2 full tanks"
+        tvStatFuelCostKm.text = s.fuelCostPerKm?.let { String.format(Locale.US, "₹%.2f /km", it) } ?: "₹-- /km"
+        tvStatTotalCostKm.text = s.totalCostPerKm?.let { String.format(Locale.US, "Total: ₹%.2f/km", it) } ?: "Total: ₹--"
+
+        val totalSpend = s.totalFuelSpend + s.totalServiceSpend
+        tvStatTotalsRow.text = String.format(
+            Locale.US,
+            "SPEND: ₹%d  |  %.1f L  |  %d km",
+            totalSpend.roundToInt(),
+            s.totalLitres,
+            s.totalKm
+        )
+
+        val bestStr = s.bestMileage?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+        val worstStr = s.worstMileage?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+        tvStatBestWorstRow.text = "Best: $bestStr km/L  |  Worst: $worstStr km/L"
+
+        chartMileageTrend.setChartData(
+            data = s.mileagePoints,
+            unitLabel = "",
+            lineColor = 0xFF34D399.toInt(),
+            yMinDefault = 20f,
+            yMaxDefault = 42f,
+            lowLimitVal = null,
+            highLimitVal = null,
+            decimalPlaces = 1
+        )
+
+        chartMonthlySpend.setBars(s.monthlyBars)
+        chartExpenseBreakdown.setPercentages(s.fuelPct, s.servicePct, s.otherPct)
+        tvBreakdownLegend.text = String.format(
+            Locale.US,
+            "■ Fuel %d%%  •  ■ Service %d%%  •  ■ Other %d%%",
+            s.fuelPct.roundToInt(),
+            s.servicePct.roundToInt(),
+            s.otherPct.roundToInt()
+        )
+    }
+
+    // ---------------- FUEL PANEL ----------------
+
+    private fun refreshFuelPanel() {
+        val entriesAsc = FuelServiceManager.loadFuelEntries(this)
+        val metaMap = FuelServiceManager.computeFuelMeta(entriesAsc)
+        val latestOdo = FuelServiceManager.getLatestOdo(this)
+
+        tvFuelCurrentOdo.text = if (latestOdo > 0) "ODO: %,d km".format(Locale.US, latestOdo) else "ODO: -- km"
+        val lastFuel = entriesAsc.lastOrNull()
+        tvFuelLastAgo.text = if (lastFuel != null) {
+            val days = ((System.currentTimeMillis() - lastFuel.timestampMs) / (24L * 60L * 60L * 1000L)).toInt().coerceAtLeast(0)
+            if (days == 0) "Last fill: Today" else "Last fill: $days days ago"
+        } else {
+            "Tap + ADD PETROL to log your first fill-up"
+        }
+
+        fuelListContainer.removeAllViews()
+        if (entriesAsc.isEmpty()) {
+            fuelListContainer.addView(TextView(this).apply {
+                text = "No petrol entries yet.\nTip: Add 2 Full Tank entries to unlock live km/L mileage & graphs."
+                setTextColor(0xFF94A3B8.toInt())
+                textSize = 12f
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            })
+            return
+        }
+
+        val fmt = SimpleDateFormat("dd MMM yy", Locale.US)
+        for (e in entriesAsc.reversed()) {
+            val meta = metaMap[e.id]
+            val rate = if (e.litres > 0.05f) e.amountRs / e.litres else 0f
+            val badge = if (e.fullTank) "[FULL • ${e.fuelType}]" else "[PARTIAL • ${e.fuelType}]"
+            val mileageStr = when {
+                meta?.mileageKmL != null -> String.format(Locale.US, "%.1f km/L", meta.mileageKmL)
+                !e.fullTank -> "Pending full tank"
+                else -> "Baseline full tank"
+            }
+
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF151820.toInt())
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            card.addView(TextView(this).apply {
+                text = "${fmt.format(Date(e.timestampMs))}  •  %,d km   %s".format(Locale.US, e.odoKm, badge)
+                setTextColor(0xFFF8FAFC.toInt())
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = String.format(Locale.US, "₹%.0f  •  %.2f L  (₹%.1f/L)", e.amountRs, e.litres, rate)
+                setTextColor(0xFFCBD5E1.toInt())
+                textSize = 12f
+                setPadding(0, dp(3), 0, 0)
+            })
+            val tripText = if ((meta?.tripKm ?: 0) > 0) "+${meta?.tripKm} km   •   $mileageStr" else mileageStr
+            card.addView(TextView(this).apply {
+                text = tripText + if (e.note.isNotEmpty()) "\nNote: ${e.note}" else ""
+                setTextColor(if (meta?.mileageKmL != null) 0xFF6EE7B7.toInt() else 0xFF94A3B8.toInt())
+                textSize = 11f
+                setPadding(0, dp(3), 0, 0)
+            })
+
+            card.setOnLongClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("Delete Petrol Entry?")
+                    .setMessage("Remove ₹${e.amountRs.roundToInt()} entry at ${e.odoKm} km?")
+                    .setPositiveButton("Delete") { _, _ ->
+                        FuelServiceManager.deleteFuelEntry(this, e.id)
+                        refreshAllDataPanels()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                true
+            }
+            fuelListContainer.addView(card)
+        }
+    }
+
+    private fun showAddPetrolDialog() {
+        val lastOdo = FuelServiceManager.getLatestOdo(this)
+        val lastRate = FuelServiceManager.getLastRatePerLitre(this)
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 20, 48, 8)
+        }
+
+        val etOdo = EditText(this).apply {
+            hint = if (lastOdo > 0) "Odometer km (Last: $lastOdo)" else "Current Odometer (km)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val etAmt = EditText(this).apply {
+            hint = "Amount paid (₹), e.g. 500"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val etLitres = EditText(this).apply {
+            hint = "Litres (L), e.g. 4.80"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val tvRatePreview = TextView(this).apply {
+            text = String.format(Locale.US, "Rate: -- ₹/L (Last: ₹%.1f/L)", lastRate)
+            textSize = 11.5f
+        }
+        val cbFullTank = CheckBox(this).apply {
+            text = "Full Tank (exact km/L)"
+            isChecked = true
+        }
+        val spType = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                arrayOf("Normal", "XP95 / Power")
+            )
+        }
+        val etNote = EditText(this).apply {
+            hint = "Pump / Note (optional)"
+        }
+
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val a = etAmt.text.toString().toFloatOrNull() ?: 0f
+                val l = etLitres.text.toString().toFloatOrNull() ?: 0f
+                tvRatePreview.text = if (a > 0f && l > 0.05f) {
+                    String.format(Locale.US, "Calculated Rate: ₹%.2f / L", a / l)
+                } else {
+                    String.format(Locale.US, "Rate: -- ₹/L (Last: ₹%.1f/L)", lastRate)
+                }
+            }
+        }
+        etAmt.addTextChangedListener(watcher)
+        etLitres.addTextChangedListener(watcher)
+
+        container.addView(TextView(this).apply { text = "Odometer (km):" })
+        container.addView(etOdo)
+        container.addView(TextView(this).apply { text = "Amount (₹):" })
+        container.addView(etAmt)
+        container.addView(TextView(this).apply { text = "Litres (L):" })
+        container.addView(etLitres)
+        container.addView(tvRatePreview)
+        container.addView(cbFullTank)
+        container.addView(spType)
+        container.addView(etNote)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Petrol Fill-Up")
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                val odo = etOdo.text.toString().trim().toIntOrNull()
+                val amt = etAmt.text.toString().trim().toFloatOrNull()
+                val lit = etLitres.text.toString().trim().toFloatOrNull()
+                if (odo == null || odo <= 0 || amt == null || amt <= 0f || lit == null || lit <= 0f) {
+                    Toast.makeText(this, "Enter valid Odo, Amount, and Litres", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val entry = FuelEntry(
+                    id = System.currentTimeMillis(),
+                    timestampMs = System.currentTimeMillis(),
+                    odoKm = odo,
+                    amountRs = amt,
+                    litres = lit,
+                    fullTank = cbFullTank.isChecked,
+                    fuelType = spType.selectedItem.toString(),
+                    note = etNote.text.toString().trim()
+                )
+                FuelServiceManager.addFuelEntry(this, entry)
+                refreshAllDataPanels()
+                Toast.makeText(this, "Petrol entry saved!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---------------- SERVICE & EXPENSES PANEL ----------------
+
+    private fun refreshServicePanel() {
+        val currentOdo = FuelServiceManager.getLatestOdo(this)
+        val reminders = FuelServiceManager.loadReminders(this)
+
+        reminderListContainer.removeAllViews()
+        for (r in reminders) {
+            val (prog, statusStr, urgent) = FuelServiceManager.evaluateReminder(r, currentOdo)
+            val pct = (prog * 100f).coerceIn(0f, 100f)
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF1A1E28.toInt())
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            topRow.addView(TextView(this).apply {
+                text = "${r.title} (${r.intervalVal} ${if (r.isKmBased) "km" else "d"})"
+                setTextColor(0xFFF8FAFC.toInt())
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            topRow.addView(TextView(this).apply {
+                text = statusStr
+                setTextColor(if (urgent) 0xFFF87171.toInt() else 0xFF6EE7B7.toInt())
+                textSize = 11f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            row.addView(topRow)
+
+            // Progress Bar
+            val barTrack = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setBackgroundColor(0xFF282E3D.toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
+                    topMargin = dp(6)
+                }
+            }
+            val filledWeight = pct.coerceAtLeast(2f)
+            val emptyWeight = (100f - filledWeight).coerceAtLeast(0.01f)
+            barTrack.addView(View(this).apply {
+                setBackgroundColor(
+                    when {
+                        prog >= 1.0f -> 0xFFEF4444.toInt()
+                        urgent -> 0xFFFBBF24.toInt()
+                        else -> 0xFF34D399.toInt()
+                    }
+                )
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, filledWeight)
+            })
+            barTrack.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, emptyWeight)
+            })
+            row.addView(barTrack)
+
+            row.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle(r.title)
+                    .setMessage("Mark as completed today (at %,d km)?".format(Locale.US, currentOdo))
+                    .setPositiveButton("Mark Done") { _, _ ->
+                        FuelServiceManager.markReminderDone(this, r.id, currentOdo)
+                        refreshAllDataPanels()
+                        Toast.makeText(this, "${r.title} reset!", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Delete") { _, _ ->
+                        FuelServiceManager.deleteReminder(this, r.id)
+                        refreshAllDataPanels()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            reminderListContainer.addView(row)
+        }
+
+        // Expenses list
+        val expenses = FuelServiceManager.loadExpenses(this)
+        expenseListContainer.removeAllViews()
+        if (expenses.isEmpty()) {
+            expenseListContainer.addView(TextView(this).apply {
+                text = "No maintenance/expense records yet."
+                setTextColor(0xFF94A3B8.toInt())
+                textSize = 11.5f
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+
+        val fmt = SimpleDateFormat("dd MMM yy", Locale.US)
+        for (ex in expenses) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(0xFF1A1E28.toInt())
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            val odoTag = if (ex.odoKm > 0) " • %,d km".format(Locale.US, ex.odoKm) else ""
+            row.addView(TextView(this).apply {
+                text = "${fmt.format(Date(ex.timestampMs))}  |  ${ex.category}  |  ₹${ex.amountRs.roundToInt()}"
+                setTextColor(0xFFF8FAFC.toInt())
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            if (ex.note.isNotEmpty() || odoTag.isNotEmpty()) {
+                row.addView(TextView(this).apply {
+                    text = "${ex.note}$odoTag".trim()
+                    setTextColor(0xFF94A3B8.toInt())
+                    textSize = 11f
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            row.setOnLongClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("Delete Expense?")
+                    .setMessage("Remove ${ex.category} (₹${ex.amountRs.roundToInt()})?")
+                    .setPositiveButton("Delete") { _, _ ->
+                        FuelServiceManager.deleteExpense(this, ex.id)
+                        refreshAllDataPanels()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                true
+            }
+            expenseListContainer.addView(row)
+        }
+    }
+
+    private fun showAddReminderDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 20, 48, 8)
+        }
+        val etTitle = EditText(this).apply { hint = "Title (e.g. Air Filter / Brake Pads)" }
+        val spUnit = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                arrayOf("Every X km", "Every X days")
+            )
+        }
+        val etInterval = EditText(this).apply {
+            hint = "Interval (e.g. 5000 km or 180 days)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        container.addView(etTitle)
+        container.addView(spUnit)
+        container.addView(etInterval)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Custom Reminder")
+            .setView(container)
+            .setPositiveButton("Add") { _, _ ->
+                val title = etTitle.text.toString().trim()
+                val interval = etInterval.text.toString().trim().toIntOrNull()
+                if (title.isEmpty() || interval == null || interval <= 0) {
+                    Toast.makeText(this, "Enter valid title & interval", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val isKm = spUnit.selectedItemPosition == 0
+                val r = ServiceReminder(
+                    id = System.currentTimeMillis(),
+                    title = title,
+                    isKmBased = isKm,
+                    intervalVal = interval,
+                    lastDoneOdo = FuelServiceManager.getLatestOdo(this),
+                    lastDoneMs = System.currentTimeMillis()
+                )
+                FuelServiceManager.addReminder(this, r)
+                refreshAllDataPanels()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showAddExpenseDialog() {
+        val lastOdo = FuelServiceManager.getLatestOdo(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 20, 48, 8)
+        }
+        val spCat = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                FuelServiceManager.EXPENSE_CATEGORIES
+            )
+        }
+        val etAmt = EditText(this).apply {
+            hint = "Amount (₹), e.g. 1150"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val etOdo = EditText(this).apply {
+            hint = "Odometer km (optional)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            if (lastOdo > 0) setText(lastOdo.toString())
+        }
+        val etNote = EditText(this).apply {
+            hint = "Note (e.g. Motul 7100 10W30)"
+        }
+        container.addView(TextView(this).apply { text = "Category:" })
+        container.addView(spCat)
+        container.addView(etAmt)
+        container.addView(etOdo)
+        container.addView(etNote)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Bike Expense")
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                val amt = etAmt.text.toString().trim().toFloatOrNull()
+                if (amt == null || amt <= 0f) {
+                    Toast.makeText(this, "Enter valid amount", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val ex = ExpenseEntry(
+                    id = System.currentTimeMillis(),
+                    timestampMs = System.currentTimeMillis(),
+                    category = spCat.selectedItem.toString(),
+                    amountRs = amt,
+                    odoKm = etOdo.text.toString().trim().toIntOrNull() ?: 0,
+                    note = etNote.text.toString().trim()
+                )
+                FuelServiceManager.addExpense(this, ex)
+                refreshAllDataPanels()
+                Toast.makeText(this, "Expense saved!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showImportCsvDialog() {
+        val etCsv = EditText(this).apply {
+            hint = "Paste exported CSV backup here..."
+            minLines = 5
+            maxLines = 10
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 16, 40, 8)
+            addView(etCsv)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Import Fuel / Expenses CSV")
+            .setView(container)
+            .setPositiveButton("Import") { _, _ ->
+                val count = FuelServiceManager.importCsvBackup(this, etCsv.text.toString())
+                refreshAllDataPanels()
+                Toast.makeText(this, "Imported $count entries!", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---------------- HEALTH PANEL ----------------
 
     private fun setHealthFilter(mode: Int) {
         healthFilterMode = mode
@@ -390,10 +984,13 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             decimalPlaces = 1
         )
         if (voltPts.isNotEmpty()) {
-            val startV = voltPts.first().value
-            val minV = voltPts.minOf { it.value }
-            val maxV = voltPts.maxOf { it.value }
-            tvVoltStatsRow.text = String.format(Locale.US, "Start: %.1fV  |  Min: %.1fV  |  Max: %.1fV", startV, minV, maxV)
+            tvVoltStatsRow.text = String.format(
+                Locale.US,
+                "Start: %.1fV  |  Min: %.1fV  |  Max: %.1fV",
+                voltPts.first().value,
+                voltPts.minOf { it.value },
+                voltPts.maxOf { it.value }
+            )
         } else {
             tvVoltStatsRow.text = "Start: --.-V  |  Min: --.-V  |  Max: --.-V"
         }
@@ -424,14 +1021,15 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             tvHealthLogs.text = "No logs saved yet.\nTip: Long-press +LOG for a preview graph."
         } else {
             val fmt = SimpleDateFormat("dd MMM HH:mm", Locale.US)
-            val lines = entries.takeLast(14).reversed().joinToString("\n") { e ->
+            tvHealthLogs.text = entries.takeLast(14).reversed().joinToString("\n") { e ->
                 val vStr = if (e.volt >= 1.0f) String.format(Locale.US, "%.1fV", e.volt) else "--.-V"
                 val tStr = if (e.tempC >= 0) "${e.tempC}°C" else "--°C"
                 "• ${fmt.format(Date(e.timestampMs))}  $vStr  $tStr  [${e.tag}]"
             }
-            tvHealthLogs.text = lines
         }
     }
+
+    // ---------------- NAV & SETTINGS ----------------
 
     private fun setupNavControls() {
         etDestination.setOnEditorActionListener { _, actionId, _ ->
@@ -509,7 +1107,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         HealthLogManager.setIntervalMinutes(this, minutes)
         updateIntervalButtonsUi(minutes)
         refreshHealthCharts()
-        val label = if (minutes > 0) "Auto-log set to every $minutes min" else "Periodic auto-log OFF (Alerts still active)"
+        val label = if (minutes > 0) "Auto-log set to every $minutes min" else "Periodic auto-log OFF"
         Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
     }
 
@@ -556,7 +1154,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 20, 48, 8)
             addView(TextView(this@MainActivity).apply {
-                text = String.format(Locale.US, "ESP32 currently reads: %.2f V (Ratio %.2f)\nEnter exact Multimeter voltage:", liveV, currentCal)
+                text = String.format(Locale.US, "ESP32 currently reads: %.2f V (Ratio %.2f)\nEnter Multimeter voltage:", liveV, currentCal)
             })
             addView(etReal)
         }
@@ -587,7 +1185,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 24, 48, 8)
         }
-
         val etCal = EditText(this).apply {
             hint = "Battery Calib Factor (e.g. 5.70)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -599,7 +1196,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             setText(String.format(Locale.US, "%.1f", lowVoltLimit))
         }
         val etHotC = EditText(this).apply {
-            hint = "High Engine Temp °C (60–120, e.g. 70)"
+            hint = "High Engine Temp °C (70–130)"
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(hotTempLimit.toString())
         }
@@ -608,7 +1205,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         container.addView(etCal)
         container.addView(TextView(this).apply { text = "\nLow Battery Warning (V):" })
         container.addView(etLowV)
-        container.addView(TextView(this).apply { text = "\nEngine High Temp Alert (60–120 °C):" })
+        container.addView(TextView(this).apply { text = "\nEngine High Temp Alert (70–130 °C):" })
         container.addView(etHotC)
 
         AlertDialog.Builder(this)
@@ -617,7 +1214,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             .setPositiveButton("Save & Sync") { _, _ ->
                 val newCal = (etCal.text.toString().toFloatOrNull() ?: calVal).coerceIn(3.0f, 9.0f)
                 val newLow = (etLowV.text.toString().toFloatOrNull() ?: lowVoltLimit).coerceIn(9.0f, 13.5f)
-                val newHot = (etHotC.text.toString().toIntOrNull() ?: hotTempLimit).coerceIn(60, 120)
+                val newHot = (etHotC.text.toString().toIntOrNull() ?: hotTempLimit).coerceIn(70, 130)
 
                 lowVoltLimit = newLow
                 hotTempLimit = newHot
@@ -640,57 +1237,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             .show()
     }
 
-    private fun refreshServiceSummary() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val oil = prefs.getString(KEY_OIL_KM, "").orEmpty().ifEmpty { "Not set" }
-        val chain = prefs.getString(KEY_CHAIN_KM, "").orEmpty().ifEmpty { "Not set" }
-        val cool = prefs.getString(KEY_COOLANT_DATE, "").orEmpty().ifEmpty { "Not set" }
-        tvServiceSummary.text = "Engine Oil: $oil\nChain Lube: $chain\nCoolant / Battery: $cool"
-    }
-
-    private fun showServiceLogDialog() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-
-        val etOil = EditText(this).apply {
-            hint = "e.g. 42,500 km (Next +3500 km)"
-            setText(prefs.getString(KEY_OIL_KM, ""))
-        }
-        val etChain = EditText(this).apply {
-            hint = "e.g. 43,100 km (Every 500 km)"
-            setText(prefs.getString(KEY_CHAIN_KM, ""))
-        }
-        val etCoolant = EditText(this).apply {
-            hint = "e.g. Dec 2026 / Battery Date"
-            setText(prefs.getString(KEY_COOLANT_DATE, ""))
-        }
-
-        container.addView(TextView(this).apply { text = "Last Engine Oil Change (km):" })
-        container.addView(etOil)
-        container.addView(TextView(this).apply { text = "\nLast Chain Clean & Lube (km):" })
-        container.addView(etChain)
-        container.addView(TextView(this).apply { text = "\nCoolant / Battery / Air Filter Note:" })
-        container.addView(etCoolant)
-
-        AlertDialog.Builder(this)
-            .setTitle("CBR250R Service Log")
-            .setView(container)
-            .setPositiveButton("Save") { _, _ ->
-                prefs.edit()
-                    .putString(KEY_OIL_KM, etOil.text.toString().trim())
-                    .putString(KEY_CHAIN_KM, etChain.text.toString().trim())
-                    .putString(KEY_COOLANT_DATE, etCoolant.text.toString().trim())
-                    .apply()
-                refreshServiceSummary()
-                Toast.makeText(this, "CBR250R service log saved", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Close", null)
-            .show()
-    }
-
     private fun launchDirectBikeNavigation() {
         val dest = etDestination.text?.toString()?.trim().orEmpty()
         if (dest.isEmpty()) {
@@ -699,10 +1245,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         }
         try {
             val uri = Uri.parse("google.navigation:q=${Uri.encode(dest)}&mode=l")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.google.android.apps.maps")
-            }
-            startActivity(intent)
+            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") })
         } catch (_: Exception) {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(dest)}")))
@@ -715,10 +1258,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private fun openNearestPetrolPump() {
         try {
             val uri = Uri.parse("geo:0,0?q=petrol+pump")
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                setPackage("com.google.android.apps.maps")
-            }
-            startActivity(intent)
+            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") })
         } catch (_: Exception) {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=petrol+pump")))
@@ -750,7 +1290,8 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         if (switchAutoReconnect.isChecked && !isBleConnected) {
             BleNavManager.ensureAutoReconnect(this)
         }
-        if (activeTabIdx == 2) refreshHealthCharts()
+        refreshHomeDueBadge()
+        if (activeTabIdx == 2) refreshAllDataPanels()
     }
 
     override fun onPause() {
@@ -927,4 +1468,3 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         return flat.contains(target)
     }
 }
-
