@@ -73,122 +73,176 @@
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
                 android:paddingRight="16dp"
-                android:paddingTop="8dp"
+                android:paddingTop="6dp"
                 android:paddingBottom="18dp">
 
-                <!-- Hero Card: Live Bike Battery Voltage -->
+                <!-- Live 2.5D X-Ray CBR250R Diagnostic Cockpit -->
                 <com.esp32.navlite.G2CardLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center"
                     android:orientation="vertical"
-                    android:paddingLeft="18dp"
-                    android:paddingRight="18dp"
-                    android:paddingTop="18dp"
-                    android:paddingBottom="16dp"
-                    android:tag="hero_red">
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="6dp"
+                    android:tag="card_dark">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:letterSpacing="0.16"
-                        android:text="BIKE BATTERY (BVM)"
-                        android:textColor="#FDE2E4"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                    <com.esp32.navlite.BikeXrayView
+                        android:id="@+id/bikeXrayView"
+                        android:layout_width="match_parent"
+                        android:layout_height="196dp" />
+                </com.esp32.navlite.G2CardLayout>
 
-                    <TextView
-                        android:id="@+id/tvBikeVolt"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="--.- V"
-                        android:textColor="#FFFFFF"
-                        android:textSize="48sp"
-                        android:textStyle="bold" />
+                <!-- Side-by-Side Primary Telemetry: BATTERY (BVM) + ENGINE TEMP (NTC) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="122dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1.15"
                         android:gravity="center"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:padding="10dp"
+                        android:tag="hero_red">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.12"
+                            android:text="BATTERY (BVM)"
+                            android:textColor="#FDE2E4"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvBikeVolt"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="--.- V"
+                            android:textColor="#FFFFFF"
+                            android:textSize="30sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvBikeVoltStatus"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:letterSpacing="0.08"
-                            android:text="WAITING FOR ESP32..."
+                            android:text="WAITING ESP32"
                             android:textColor="#E2E8F0"
-                            android:textSize="11sp"
+                            android:textSize="10sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvCrankGrade"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:text="• CRANK: --"
+                            android:layout_marginTop="2dp"
+                            android:text="CRANK: --"
                             android:textColor="#CBD5E1"
-                            android:textSize="11sp"
+                            android:textSize="9.5sp"
                             android:textStyle="bold" />
-                    </LinearLayout>
+                    </com.esp32.navlite.G2CardLayout>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="14dp"
-                        android:layout_marginBottom="10dp"
-                        android:background="#44FFFFFF" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="122dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="0.85"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="10dp"
+                        android:tag="tile_dark">
 
                         <TextView
-                            android:id="@+id/tvBikeVoltMin"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="CRANK MIN: --.-V"
-                            android:textColor="#F8FAFC"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvBikeVoltMax"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:text="MAX: --.-V"
-                            android:textColor="#F8FAFC"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <androidx.appcompat.widget.AppCompatButton
-                            android:id="@+id/btnResetVolt"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:background="#33000000"
-                            android:minWidth="52dp"
-                            android:paddingLeft="8dp"
-                            android:paddingRight="8dp"
-                            android:text="RESET"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.10"
+                            android:text="ENGINE TEMP"
+                            android:textColor="#9CA3AF"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvEngineTemp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="-- °C"
                             android:textColor="#FFFFFF"
+                            android:textSize="28sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvEngineTempStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="NTC READY"
+                            android:textColor="#64748B"
                             android:textSize="10sp"
                             android:textStyle="bold" />
-                    </LinearLayout>
+                    </com.esp32.navlite.G2CardLayout>
+                </LinearLayout>
+
+                <!-- Battery Min / Max + Reset Strip -->
+                <com.esp32.navlite.G2CardLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:tag="card_dark">
+
+                    <TextView
+                        android:id="@+id/tvBikeVoltMin"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="CRANK MIN: --.-V"
+                        android:textColor="#E2E8F0"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvBikeVoltMax"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="0.9"
+                        android:gravity="center"
+                        android:text="MAX: --.-V"
+                        android:textColor="#E2E8F0"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <androidx.appcompat.widget.AppCompatButton
+                        android:id="@+id/btnResetVolt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:background="#262A34"
+                        android:minWidth="52dp"
+                        android:paddingLeft="8dp"
+                        android:paddingRight="8dp"
+                        android:text="RESET"
+                        android:textColor="#FFFFFF"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
                 </com.esp32.navlite.G2CardLayout>
 
                 <!-- Current Ride Summary Strip -->
                 <com.esp32.navlite.G2CardLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:paddingLeft="12dp"
                     android:paddingRight="12dp"
@@ -206,7 +260,7 @@
                         android:textStyle="bold" />
                 </com.esp32.navlite.G2CardLayout>
 
-                <!-- Auto Service Due Badge (Hidden unless due >= 85%) -->
+                <!-- Auto Service Due Badge -->
                 <com.esp32.navlite.G2CardLayout
                     android:id="@+id/cardHomeServiceAlert"
                     android:layout_width="match_parent"
@@ -230,59 +284,21 @@
                         android:textStyle="bold" />
                 </com.esp32.navlite.G2CardLayout>
 
-                <!-- 2x2 Bento Telemetry Grid Row 1 -->
+                <!-- 3-Column Environment Bento Strip: WEATHER | AQI | ALT -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
-                        android:layout_height="84dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
+                        android:layout_height="68dp"
+                        android:layout_marginEnd="5dp"
+                        android:layout_weight="1.35"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="10dp"
-                        android:tag="tile_dark">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:letterSpacing="0.10"
-                            android:text="ENGINE TEMP"
-                            android:textColor="#9CA3AF"
-                            android:textSize="10sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvEngineTemp"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="-- °C"
-                            android:textColor="#FFFFFF"
-                            android:textSize="22sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvEngineTempStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="NTC READY"
-                            android:textColor="#64748B"
-                            android:textSize="10sp" />
-                    </com.esp32.navlite.G2CardLayout>
-
-                    <com.esp32.navlite.G2CardLayout
-                        android:layout_width="0dp"
-                        android:layout_height="84dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical"
-                        android:padding="10dp"
+                        android:padding="8dp"
                         android:tag="tile_dark">
 
                         <TextView
@@ -293,37 +309,29 @@
                             android:maxLines="1"
                             android:text="--°C"
                             android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvCardCity"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="2dp"
                             android:ellipsize="end"
                             android:maxLines="1"
                             android:text="Locating..."
                             android:textColor="#9CA3AF"
-                            android:textSize="11sp" />
+                            android:textSize="10.5sp" />
                     </com.esp32.navlite.G2CardLayout>
-                </LinearLayout>
-
-                <!-- 2x2 Bento Telemetry Grid Row 2 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
                         android:layout_height="68dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
+                        android:layout_marginEnd="5dp"
+                        android:layout_weight="0.82"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="10dp"
+                        android:padding="8dp"
                         android:tag="tile_dark">
 
                         <TextView
@@ -332,18 +340,17 @@
                             android:layout_height="wrap_content"
                             android:text="AQI --"
                             android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textSize="14sp"
                             android:textStyle="bold" />
                     </com.esp32.navlite.G2CardLayout>
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
                         android:layout_height="68dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:layout_weight="0.83"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="10dp"
+                        android:padding="8dp"
                         android:tag="tile_dark">
 
                         <TextView
@@ -352,7 +359,7 @@
                             android:layout_height="wrap_content"
                             android:text="ALT --"
                             android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textSize="14sp"
                             android:textStyle="bold" />
                     </com.esp32.navlite.G2CardLayout>
                 </LinearLayout>
@@ -361,7 +368,7 @@
                 <com.esp32.navlite.G2CardLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="12dp"
@@ -411,7 +418,7 @@
                 android:orientation="vertical"
                 android:paddingLeft="16dp"
                 android:paddingRight="16dp"
-                android:paddingTop="10dp"
+                android:paddingTop="8dp"
                 android:paddingBottom="18dp">
 
                 <TextView
@@ -426,7 +433,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -477,7 +484,7 @@
 
                 <com.esp32.navlite.G2CardLayout
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
+                    android:layout_height="50dp"
                     android:layout_marginTop="10dp"
                     android:gravity="center"
                     android:tag="btn_red">
@@ -494,38 +501,211 @@
                         android:textStyle="bold" />
                 </com.esp32.navlite.G2CardLayout>
 
-                <com.esp32.navlite.G2CardLayout
+                <!-- Pit-Stop Quick Row: Nearest Petrol + Bike Mechanic -->
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:gravity="center"
-                    android:tag="btn_dark">
+                    android:orientation="horizontal">
 
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnNearestPump"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@android:color/transparent"
-                        android:text="⛽  NEAREST PETROL PUMP"
-                        android:textColor="#FDE68A"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-                </com.esp32.navlite.G2CardLayout>
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:tag="btn_dark">
 
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btnNearestPump"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:text="⛽ PETROL PUMP"
+                            android:textColor="#FDE68A"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </com.esp32.navlite.G2CardLayout>
+
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:tag="btn_dark">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btnNearestMechanic"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:text="🔧 BIKE REPAIR"
+                            android:textColor="#38BDF8"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </com.esp32.navlite.G2CardLayout>
+                </LinearLayout>
+
+                <!-- 1-Tap Saved Places (2x2 Grid — Long-press to edit) -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:letterSpacing="0.12"
+                    android:layout_marginTop="14dp"
+                    android:letterSpacing="0.10"
+                    android:text="SAVED PLACES (HOLD TO EDIT)"
+                    android:textColor="#94A3B8"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:tag="tile_dark">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btnPlaceHome"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:text="🏠 HOME"
+                            android:textColor="#F8FAFC"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+                    </com.esp32.navlite.G2CardLayout>
+
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:tag="tile_dark">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btnPlaceWork"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:text="💼 WORK"
+                            android:textColor="#F8FAFC"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+                    </com.esp32.navlite.G2CardLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:tag="tile_dark">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btnPlaceGarage"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:text="🔧 GARAGE"
+                            android:textColor="#F8FAFC"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+                    </com.esp32.navlite.G2CardLayout>
+
+                    <com.esp32.navlite.G2CardLayout
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:tag="tile_dark">
+
+                        <androidx.appcompat.widget.AppCompatButton
+                            android:id="@+id/btnPlaceFav"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:text="⭐ FAV RIDE"
+                            android:textColor="#F8FAFC"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+                    </com.esp32.navlite.G2CardLayout>
+                </LinearLayout>
+
+                <!-- Live OLED Navigation Mirror Card -->
+                <com.esp32.navlite.G2CardLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:tag="card_dark">
+
+                    <TextView
+                        android:id="@+id/tvNavMirrorTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:letterSpacing="0.10"
+                        android:text="OLED NAV MIRROR • STANDBY"
+                        android:textColor="#38BDF8"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvNavMirrorBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:fontFamily="monospace"
+                        android:lineSpacingExtra="2dp"
+                        android:text="Waiting for active Google Maps navigation..."
+                        android:textColor="#CBD5E1"
+                        android:textSize="11.5sp" />
+                </com.esp32.navlite.G2CardLayout>
+
+                <!-- Recent Destinations -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:letterSpacing="0.10"
+                    android:text="RECENT DESTINATIONS"
+                    android:textColor="#94A3B8"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/recentDestContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical" />
+
+                <!-- Quick OLED Arrow Test Card -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:letterSpacing="0.10"
                     android:text="OLED ARROW TEST"
                     android:textColor="#94A3B8"
-                    android:textSize="11sp"
+                    android:textSize="10.5sp"
                     android:textStyle="bold" />
 
                 <com.esp32.navlite.G2CardLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="10dp"
@@ -533,7 +713,7 @@
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:tag="btn_dark">
@@ -550,7 +730,7 @@
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:tag="btn_dark">
@@ -567,7 +747,7 @@
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:tag="btn_dark">
@@ -584,7 +764,7 @@
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:tag="btn_dark">
@@ -601,7 +781,7 @@
 
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
+                        android:layout_height="38dp"
                         android:tag="btn_red">
 
                         <androidx.appcompat.widget.AppCompatButton
@@ -638,7 +818,6 @@
                 android:paddingTop="8dp"
                 android:paddingBottom="18dp">
 
-                <!-- Data Header + Import/Export CSV -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -748,7 +927,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- ========== SUB-PANEL 1: STATS (Fuelio Style) ========== -->
+                <!-- SUB-PANEL 1: STATS -->
                 <LinearLayout
                     android:id="@+id/panelStats"
                     android:layout_width="match_parent"
@@ -756,7 +935,6 @@
                     android:layout_marginTop="10dp"
                     android:orientation="vertical">
 
-                    <!-- Time Range Pills -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -806,7 +984,6 @@
                             android:textSize="10sp" />
                     </LinearLayout>
 
-                    <!-- Hero Stat Cards Row -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -888,7 +1065,6 @@
                         </com.esp32.navlite.G2CardLayout>
                     </LinearLayout>
 
-                    <!-- Summary Strip -->
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -916,7 +1092,6 @@
                             android:textSize="11sp" />
                     </com.esp32.navlite.G2CardLayout>
 
-                    <!-- Mileage Trend Graph -->
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -940,7 +1115,6 @@
                             android:layout_marginTop="6dp" />
                     </com.esp32.navlite.G2CardLayout>
 
-                    <!-- Monthly Spend Stacked Bar Chart -->
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -964,7 +1138,6 @@
                             android:layout_marginTop="6dp" />
                     </com.esp32.navlite.G2CardLayout>
 
-                    <!-- Expense Breakdown Bar -->
                     <com.esp32.navlite.G2CardLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -998,7 +1171,7 @@
                     </com.esp32.navlite.G2CardLayout>
                 </LinearLayout>
 
-                <!-- ========== SUB-PANEL 2: FUEL LOG ========== -->
+                <!-- SUB-PANEL 2: FUEL LOG -->
                 <LinearLayout
                     android:id="@+id/panelFuel"
                     android:layout_width="match_parent"
@@ -1067,7 +1240,7 @@
                         android:orientation="vertical" />
                 </LinearLayout>
 
-                <!-- ========== SUB-PANEL 3: SERVICE & EXPENSES ========== -->
+                <!-- SUB-PANEL 3: SERVICE & EXPENSES -->
                 <LinearLayout
                     android:id="@+id/panelService"
                     android:layout_width="match_parent"
@@ -1093,7 +1266,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="DUE REMINDERS (TAP TO MARK DONE)"
+                                android:text="REMINDERS (TAP TO EDIT / SET DATE)"
                                 android:textColor="#FBBF24"
                                 android:textSize="10.5sp"
                                 android:textStyle="bold" />
@@ -1166,7 +1339,7 @@
                     </com.esp32.navlite.G2CardLayout>
                 </LinearLayout>
 
-                <!-- ========== SUB-PANEL 4: HEALTH (ESP32 Auto-Log Graphs) ========== -->
+                <!-- SUB-PANEL 4: HEALTH -->
                 <LinearLayout
                     android:id="@+id/panelHealth"
                     android:layout_width="match_parent"
@@ -1301,7 +1474,7 @@
                                 android:id="@+id/tvTempGraphMeta"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Limit: 70°C"
+                                android:text="Limit: 65°C"
                                 android:textColor="#94A3B8"
                                 android:textSize="10sp" />
                         </LinearLayout>
