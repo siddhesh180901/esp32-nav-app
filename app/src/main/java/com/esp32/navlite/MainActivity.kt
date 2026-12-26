@@ -169,6 +169,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private var suppressMinimalSwitch = false
     private var lowVoltLimit = 11.8f
     private var hotTempLimit = 65
+    private var liveAmbientTempC = 26
     private var lastTelemetry = BikeTelemetry()
     private var healthFilterMode = HealthLogManager.FILTER_LAST_RIDE
     private var statsRangeMode = FuelServiceManager.RANGE_ALL
@@ -371,15 +372,17 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         updateIntervalButtonsUi(HealthLogManager.getIntervalMinutes(this))
     }
 
-    private fun updateBikeXrayUi() {
+        private fun updateBikeXrayUi() {
         bikeXrayView.updateState(
             connected = isBleConnected,
             volt = lastTelemetry.voltNow,
             tempC = lastTelemetry.engineTempC,
             lowVoltLimit = lowVoltLimit,
-            hotTempLimit = hotTempLimit
+            hotTempLimit = hotTempLimit,
+            ambientTempC = liveAmbientTempC
         )
     }
+
 
     private fun setupBottomTabs() {
         navHome.setOnClickListener { switchMainTab(0) }
@@ -1629,22 +1632,23 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             String.format(Locale.US, "MAX: %.1fV", telemetry.voltMax)
         } else "MAX: --.-V"
 
-        if (telemetry.engineTempC >= 0) {
-            tvEngineTemp.text = "${telemetry.engineTempC} °C"
+         if (telemetry.engineTempC >= 0) {
+            val estEng = BikeXrayView.estimateEngineTemp(telemetry.engineTempC, liveAmbientTempC)
+            tvEngineTemp.text = "~${estEng} °C"
             when {
                 telemetry.engineTempC >= hotTempLimit -> {
                     tvEngineTemp.setTextColor(0xFFF87171.toInt())
-                    tvEngineTempStatus.text = "HIGH TEMP!"
+                    tvEngineTempStatus.text = "PIPE ${telemetry.engineTempC}°C • HOT!"
                     tvEngineTempStatus.setTextColor(0xFFF87171.toInt())
                 }
-                telemetry.engineTempC < 45 -> {
+                telemetry.engineTempC < 42 -> {
                     tvEngineTemp.setTextColor(0xFF38BDF8.toInt())
-                    tvEngineTempStatus.text = "COLD ENGINE"
+                    tvEngineTempStatus.text = "PIPE ${telemetry.engineTempC}°C • COLD"
                     tvEngineTempStatus.setTextColor(0xFF38BDF8.toInt())
                 }
                 else -> {
                     tvEngineTemp.setTextColor(0xFFFFFFFF.toInt())
-                    tvEngineTempStatus.text = "COOLANT OK"
+                    tvEngineTempStatus.text = "PIPE ${telemetry.engineTempC}°C • OK"
                     tvEngineTempStatus.setTextColor(0xFF34D399.toInt())
                 }
             }
@@ -1654,6 +1658,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             tvEngineTempStatus.text = "NTC READY"
             tvEngineTempStatus.setTextColor(0xFF64748B.toInt())
         }
+
     }
 
     override fun onNavPreviewUpdated(preview: String) {
