@@ -33,15 +33,15 @@ data class ExpenseEntry(
 data class ServiceReminder(
     val id: Long,
     val title: String,
-    val isKmBased: Boolean,
-    val intervalVal: Int, // km if isKmBased, else days
+    val intervalKm: Int,   // 0 = disabled
+    val intervalDays: Int, // 0 = disabled (e.g. 365 = 1 yr, 180 = 6 mo)
     val lastDoneOdo: Int,
     val lastDoneMs: Long
 )
 
 data class FuelComputedMeta(
-    val mileageKmL: Float?, // null if partial or first full tank
-    val tripKm: Int         // delta from previous fill-up
+    val mileageKmL: Float?,
+    val tripKm: Int
 )
 
 data class MonthlySpendBar(
@@ -75,6 +75,7 @@ object FuelServiceManager {
     private const val KEY_EXPENSES = "expense_entries_json"
     private const val KEY_REMINDERS = "service_reminders_json"
     private const val KEY_SEEDED = "reminders_seeded"
+    private const val DAY_MS = 24L * 60L * 60L * 1000L
 
     const val RANGE_1M = 0
     const val RANGE_3M = 1
@@ -127,8 +128,7 @@ object FuelServiceManager {
     }
 
     fun deleteFuelEntry(ctx: Context, id: Long) {
-        val list = loadFuelEntries(ctx).filter { it.id != id }
-        saveFuelEntries(ctx, list)
+        saveFuelEntries(ctx, loadFuelEntries(ctx).filter { it.id != id })
     }
 
     private fun saveFuelEntries(ctx: Context, list: List<FuelEntry>) {
@@ -163,10 +163,6 @@ object FuelServiceManager {
         return if (last.litres > 0.05f) last.amountRs / last.litres else 104.2f
     }
 
-    /**
-     * Fuelio Full-Tank Algorithm:
-     * Accumulates partial fill-ups until the next Full Tank entry, then computes exact km/L.
-     */
     fun computeFuelMeta(entriesSortedAsc: List<FuelEntry>): Map<Long, FuelComputedMeta> {
         val map = mutableMapOf<Long, FuelComputedMeta>()
         var lastFullOdo: Int? = null
@@ -232,8 +228,7 @@ object FuelServiceManager {
     }
 
     fun deleteExpense(ctx: Context, id: Long) {
-        val list = loadExpenses(ctx).filter { it.id != id }
-        saveExpenses(ctx, list)
+        saveExpenses(ctx, loadExpenses(ctx).filter { it.id != id })
     }
 
     private fun saveExpenses(ctx: Context, list: List<ExpenseEntry>) {
@@ -254,7 +249,7 @@ object FuelServiceManager {
             .edit().putString(KEY_EXPENSES, arr.toString()).apply()
     }
 
-    // ---------------- SERVICE REMINDERS ----------------
+    // ---------------- DUAL-INTERVAL SERVICE REMINDERS ----------------
 
     fun ensureDefaultReminders(ctx: Context) {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -262,10 +257,10 @@ object FuelServiceManager {
         val now = System.currentTimeMillis()
         val odo = getLatestOdo(ctx)
         val defaults = listOf(
-            ServiceReminder(1L, "Chain Clean & Lube", true, 500, odo, now),
-            ServiceReminder(2L, "Engine Oil Change", true, 3500, odo, now),
-            ServiceReminder(3L, "PUC Certificate", false, 180, odo, now),
-            ServiceReminder(4L, "Bike Insurance", false, 365, odo, now)
+            ServiceReminder(1L, "Chain Clean & Lube", 500, 30, odo, now),
+            ServiceReminder(2L, "Engine Oil Change", 5000, 365, odo, now),
+            ServiceReminder(3L, "PUC Certificate", 0, 180, odo, now),
+            ServiceReminder(4L, "Bike Insurance", 0, 365, odo, now)
         )
         saveReminders(ctx, defaults)
         prefs.edit().putBoolean(KEY_SEEDED, true).apply()
@@ -280,12 +275,23 @@ object FuelServiceManager {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
+                // Backward-compatible migration from Phase 2 single-interval JSON
+                val iKm = when {
+                    o.has("ikm") -> o.optInt("ikm", 0)
+                    o.optBoolean("km", true) -> o.optInt("intv", 500)
+                    else -> 0
+                }
+                val iDays = when {
+                    o.has("idays") -> o.optInt("idays", 0)
+                    !o.optBoolean("km", true) -> o.optInt("intv", 180)
+                    else -> 0
+                }
                 list.add(
                     ServiceReminder(
                         id = o.optLong("id", i.toLong()),
                         title = o.optString("title", "Service"),
-                        isKmBased = o.optBoolean("km", true),
-                        intervalVal = o.optInt("intv", 500).coerceAtLeast(1),
+                        intervalKm = iKm.coerceAtLeast(0),
+                        intervalDays = iDays.coerceAtLeast(0),
                         lastDoneOdo = o.optInt("lodo", 0),
                         lastDoneMs = o.optLong("lms", System.currentTimeMillis())
                     )
@@ -302,17 +308,13 @@ object FuelServiceManager {
         saveReminders(ctx, list)
     }
 
-    fun markReminderDone(ctx: Context, id: Long, currentOdo: Int) {
-        val now = System.currentTimeMillis()
-        val updated = loadReminders(ctx).map { r ->
-            if (r.id == id) r.copy(lastDoneOdo = currentOdo, lastDoneMs = now) else r
-        }
-        saveReminders(ctx, updated)
+    fun updateReminder(ctx: Context, updated: ServiceReminder) {
+        val list = loadReminders(ctx).map { if (it.id == updated.id) updated else it }
+        saveReminders(ctx, list)
     }
 
     fun deleteReminder(ctx: Context, id: Long) {
-        val list = loadReminders(ctx).filter { it.id != id }
-        saveReminders(ctx, list)
+        saveReminders(ctx, loadReminders(ctx).filter { it.id != id })
     }
 
     private fun saveReminders(ctx: Context, list: List<ServiceReminder>) {
@@ -322,8 +324,8 @@ object FuelServiceManager {
                 JSONObject().apply {
                     put("id", r.id)
                     put("title", r.title)
-                    put("km", r.isKmBased)
-                    put("intv", r.intervalVal)
+                    put("ikm", r.intervalKm)
+                    put("idays", r.intervalDays)
                     put("lodo", r.lastDoneOdo)
                     put("lms", r.lastDoneMs)
                 }
@@ -333,28 +335,51 @@ object FuelServiceManager {
             .edit().putString(KEY_REMINDERS, arr.toString()).apply()
     }
 
+    fun formatIntervalLabel(r: ServiceReminder): String {
+        val parts = mutableListOf<String>()
+        if (r.intervalKm > 0) parts.add("${r.intervalKm} km")
+        if (r.intervalDays > 0) {
+            val dStr = when {
+                r.intervalDays % 365 == 0 -> "${r.intervalDays / 365} yr"
+                r.intervalDays % 30 == 0 && r.intervalDays >= 60 -> "${r.intervalDays / 30} mo"
+                else -> "${r.intervalDays}d"
+            }
+            parts.add(dStr)
+        }
+        return if (parts.isEmpty()) "Custom" else parts.joinToString(" / ")
+    }
+
     /**
-     * Returns (progress 0f..1.2f, human status label, isUrgent >= 85%)
+     * Evaluates both km and days intervals ("whichever comes first").
+     * Returns (maxProgress, statusText, isUrgent >= 85%).
      */
     fun evaluateReminder(r: ServiceReminder, currentOdo: Int): Triple<Float, String, Boolean> {
-        return if (r.isKmBased) {
+        var maxProg = 0f
+        val statusParts = mutableListOf<String>()
+
+        if (r.intervalKm > 0) {
             if (currentOdo <= 0 && r.lastDoneOdo <= 0) {
-                Triple(0f, "Add petrol odo to track (${r.intervalVal} km)", false)
+                statusParts.add("Set Odo")
             } else {
                 val baseOdo = if (r.lastDoneOdo > 0) r.lastDoneOdo else currentOdo
                 val used = (currentOdo - baseOdo).coerceAtLeast(0)
-                val left = r.intervalVal - used
-                val prog = used.toFloat() / r.intervalVal.toFloat()
-                val text = if (left <= 0) "OVERDUE by ${-left} km!" else "$left km left"
-                Triple(prog, text, prog >= 0.85f)
+                val left = r.intervalKm - used
+                val prog = used.toFloat() / r.intervalKm.toFloat()
+                if (prog > maxProg) maxProg = prog
+                statusParts.add(if (left <= 0) "OVERDUE ${-left}km!" else "${left}km left")
             }
-        } else {
-            val daysPassed = ((System.currentTimeMillis() - r.lastDoneMs) / (24L * 60L * 60L * 1000L)).toInt().coerceAtLeast(0)
-            val left = r.intervalVal - daysPassed
-            val prog = daysPassed.toFloat() / r.intervalVal.toFloat()
-            val text = if (left <= 0) "OVERDUE by ${-left} days!" else "$left days left"
-            Triple(prog, text, prog >= 0.85f)
         }
+
+        if (r.intervalDays > 0) {
+            val daysPassed = ((System.currentTimeMillis() - r.lastDoneMs) / DAY_MS).toInt().coerceAtLeast(0)
+            val left = r.intervalDays - daysPassed
+            val prog = daysPassed.toFloat() / r.intervalDays.toFloat()
+            if (prog > maxProg) maxProg = prog
+            statusParts.add(if (left <= 0) "OVERDUE ${-left}d!" else "${left}d left")
+        }
+
+        val status = if (statusParts.isEmpty()) "No interval" else statusParts.joinToString(" • ")
+        return Triple(maxProg, status, maxProg >= 0.85f)
     }
 
     fun getTopDueAlertForHome(ctx: Context): String? {
@@ -366,7 +391,7 @@ object FuelServiceManager {
             val (prog, status, urgent) = evaluateReminder(r, odo)
             if (urgent && prog > worstProg) {
                 worstProg = prog
-                worstMsg = "⚠ ${r.title}:$status"
+                worstMsg = "⚠ ${r.title}: $status"
             }
         }
         return worstMsg
@@ -387,8 +412,8 @@ object FuelServiceManager {
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
-            RANGE_3M -> System.currentTimeMillis() - 90L * 24L * 60L * 60L * 1000L
-            RANGE_1Y -> System.currentTimeMillis() - 365L * 24L * 60L * 60L * 1000L
+            RANGE_3M -> System.currentTimeMillis() - 90L * DAY_MS
+            RANGE_1Y -> System.currentTimeMillis() - 365L * DAY_MS
             else -> 0L
         }
 
@@ -399,9 +424,7 @@ object FuelServiceManager {
             allMeta[e.id]?.mileageKmL?.let { kmL -> e to kmL }
         }
 
-        val avgM = if (validMileages.isNotEmpty()) {
-            validMileages.map { it.second }.average().toFloat()
-        } else null
+        val avgM = if (validMileages.isNotEmpty()) validMileages.map { it.second }.average().toFloat() else null
         val lastM = validMileages.lastOrNull()?.second
         val bestM = validMileages.maxOfOrNull { it.second }
         val worstM = validMileages.minOfOrNull { it.second }
@@ -423,7 +446,6 @@ object FuelServiceManager {
             ChartPoint(e.timestampMs, kmL, e.fuelType, isAlert = kmL < 22f)
         }
 
-        // Last 6 months stacked bar data
         val monthFmt = SimpleDateFormat("MMM", Locale.US)
         val cal = Calendar.getInstance()
         val bars = mutableListOf<MonthlySpendBar>()
@@ -447,7 +469,6 @@ object FuelServiceManager {
             bars.add(MonthlySpendBar(monthFmt.format(c.time), fSum, sSum))
         }
 
-        // Breakdown %
         val serviceCats = setOf("Engine Oil", "Chain Lube", "Servicing", "Tyres")
         val svcRs = expFiltered.filter { it.category in serviceCats }.sumOf { it.amountRs.toDouble() }.toFloat()
         val otherRs = expFiltered.filter { it.category !in serviceCats }.sumOf { it.amountRs.toDouble() }.toFloat()
@@ -522,10 +543,6 @@ object FuelServiceManager {
         return sb.toString()
     }
 
-    /**
-     * Imports [FUEL] and [EXPENSES] rows from a pasted CSV backup string.
-     * Returns count of imported rows.
-     */
     fun importCsvBackup(ctx: Context, csvText: String): Int {
         val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         var mode = "FUEL"
