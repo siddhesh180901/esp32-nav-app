@@ -2,6 +2,7 @@ package com.esp32.navlite
 
 import android.Manifest
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -27,7 +28,9 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -42,6 +45,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         private const val KEY_LOW_VOLT = "batt_low_limit"
         private const val KEY_HOT_TEMP = "engine_hot_limit"
         private const val KEY_OTA_IP = "esp32_ota_ip"
+        private const val KEY_RECENT_DEST = "recent_destinations_json"
     }
 
     // Tabs
@@ -56,6 +60,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
     // Home Views
     private lateinit var tvBlePill: TextView
+    private lateinit var bikeXrayView: BikeXrayView
     private lateinit var tvBikeVolt: TextView
     private lateinit var tvBikeVoltStatus: TextView
     private lateinit var tvCrankGrade: TextView
@@ -79,6 +84,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private lateinit var btnStartNav: Button
     private lateinit var btnOpenMaps: Button
     private lateinit var btnNearestPump: Button
+    private lateinit var btnNearestMechanic: Button
+    private lateinit var btnPlaceHome: Button
+    private lateinit var btnPlaceWork: Button
+    private lateinit var btnPlaceGarage: Button
+    private lateinit var btnPlaceFav: Button
+    private lateinit var tvNavMirrorTitle: TextView
+    private lateinit var tvNavMirrorBody: TextView
+    private lateinit var recentDestContainer: LinearLayout
 
     // Data Header & Sub-Tabs
     private lateinit var btnImportCsv: Button
@@ -155,11 +168,13 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private var isBleConnected = false
     private var suppressMinimalSwitch = false
     private var lowVoltLimit = 11.8f
-    private var hotTempLimit = 70
+    private var hotTempLimit = 65
     private var lastTelemetry = BikeTelemetry()
     private var healthFilterMode = HealthLogManager.FILTER_LAST_RIDE
     private var statsRangeMode = FuelServiceManager.RANGE_ALL
     private var activeTabIdx = 0
+
+    private val dateDisplayFmt = SimpleDateFormat("dd MMM yyyy", Locale.US)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -187,8 +202,16 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         setupSettingControls()
         setupNavControls()
         refreshAllDataPanels()
+        refreshSavedPlacesUi()
+        refreshRecentDestinationsUi()
+        updateBikeXrayUi()
 
         HomeSyncManager.start(applicationContext)
+
+        bikeXrayView.setOnClickListener {
+            switchMainTab(2)
+            selectDataSubTab(3)
+        }
 
         btnResetVolt.setOnClickListener {
             if (BleNavManager.sendRemoteCommand("RST_BATT")) {
@@ -210,6 +233,24 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
 
+    private fun pickDate(initialMs: Long, onPicked: (Long) -> Unit) {
+        val cal = Calendar.getInstance().apply { timeInMillis = initialMs }
+        DatePickerDialog(
+            this,
+            { _, year, month, day ->
+                val picked = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, year)
+                    set(Calendar.MONTH, month)
+                    set(Calendar.DAY_OF_MONTH, day)
+                }
+                onPicked(picked.timeInMillis)
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
     private fun bindViews() {
         tabHome = findViewById(R.id.tabHome)
         tabNav = findViewById(R.id.tabNav)
@@ -221,6 +262,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         navSetting = findViewById(R.id.navSetting)
 
         tvBlePill = findViewById(R.id.tvBlePill)
+        bikeXrayView = findViewById(R.id.bikeXrayView)
         tvBikeVolt = findViewById(R.id.tvBikeVolt)
         tvBikeVoltStatus = findViewById(R.id.tvBikeVoltStatus)
         tvCrankGrade = findViewById(R.id.tvCrankGrade)
@@ -243,6 +285,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         btnStartNav = findViewById(R.id.btnStartNav)
         btnOpenMaps = findViewById(R.id.btnOpenMaps)
         btnNearestPump = findViewById(R.id.btnNearestPump)
+        btnNearestMechanic = findViewById(R.id.btnNearestMechanic)
+        btnPlaceHome = findViewById(R.id.btnPlaceHome)
+        btnPlaceWork = findViewById(R.id.btnPlaceWork)
+        btnPlaceGarage = findViewById(R.id.btnPlaceGarage)
+        btnPlaceFav = findViewById(R.id.btnPlaceFav)
+        tvNavMirrorTitle = findViewById(R.id.tvNavMirrorTitle)
+        tvNavMirrorBody = findViewById(R.id.tvNavMirrorBody)
+        recentDestContainer = findViewById(R.id.recentDestContainer)
 
         btnImportCsv = findViewById(R.id.btnImportCsv)
         btnExportCsv = findViewById(R.id.btnExportCsv)
@@ -316,9 +366,19 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         switchAutoReconnect.isChecked = prefs.getBoolean(KEY_AUTO_RECONNECT, true)
         switchPocketAlert.isChecked = prefs.getBoolean(KEY_POCKET_ALERT, true)
         lowVoltLimit = prefs.getFloat(KEY_LOW_VOLT, 11.8f)
-        hotTempLimit = prefs.getInt(KEY_HOT_TEMP, 70)
+        hotTempLimit = prefs.getInt(KEY_HOT_TEMP, 65).coerceIn(50, 130)
         etOtaIp.setText(prefs.getString(KEY_OTA_IP, "192.168.43.100"))
         updateIntervalButtonsUi(HealthLogManager.getIntervalMinutes(this))
+    }
+
+    private fun updateBikeXrayUi() {
+        bikeXrayView.updateState(
+            connected = isBleConnected,
+            volt = lastTelemetry.voltNow,
+            tempC = lastTelemetry.engineTempC,
+            lowVoltLimit = lowVoltLimit,
+            hotTempLimit = hotTempLimit
+        )
     }
 
     private fun setupBottomTabs() {
@@ -360,7 +420,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         btnStatsAll.setOnClickListener { setStatsRange(FuelServiceManager.RANGE_ALL) }
 
         btnAddPetrol.setOnClickListener { showAddPetrolDialog() }
-        btnAddReminder.setOnClickListener { showAddReminderDialog() }
+        btnAddReminder.setOnClickListener { showReminderEditorDialog(null) }
         btnAddExpense.setOnClickListener { showAddExpenseDialog() }
 
         btnFilterRide.setOnClickListener { setHealthFilter(HealthLogManager.FILTER_LAST_RIDE) }
@@ -503,7 +563,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         )
     }
 
-    // ---------------- FUEL PANEL ----------------
+    // ---------------- FUEL PANEL (WITH PAST DATE PICKER) ----------------
 
     private fun refreshFuelPanel() {
         val entriesAsc = FuelServiceManager.loadFuelEntries(this)
@@ -590,12 +650,23 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
     private fun showAddPetrolDialog() {
         val lastOdo = FuelServiceManager.getLatestOdo(this)
         val lastRate = FuelServiceManager.getLastRatePerLitre(this)
+        var selectedDateMs = System.currentTimeMillis()
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 20, 48, 8)
         }
 
+        val btnDate = Button(this).apply {
+            text = "📅 Date: ${dateDisplayFmt.format(Date(selectedDateMs))} (Tap to change)"
+            isAllCaps = false
+            setOnClickListener {
+                pickDate(selectedDateMs) { newMs ->
+                    selectedDateMs = newMs
+                    text = "📅 Date: ${dateDisplayFmt.format(Date(selectedDateMs))}"
+                }
+            }
+        }
         val etOdo = EditText(this).apply {
             hint = if (lastOdo > 0) "Odometer km (Last: $lastOdo)" else "Current Odometer (km)"
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -643,6 +714,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         etAmt.addTextChangedListener(watcher)
         etLitres.addTextChangedListener(watcher)
 
+        container.addView(btnDate)
         container.addView(TextView(this).apply { text = "Odometer (km):" })
         container.addView(etOdo)
         container.addView(TextView(this).apply { text = "Amount (₹):" })
@@ -667,7 +739,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
                 }
                 val entry = FuelEntry(
                     id = System.currentTimeMillis(),
-                    timestampMs = System.currentTimeMillis(),
+                    timestampMs = selectedDateMs,
                     odoKm = odo,
                     amountRs = amt,
                     litres = lit,
@@ -683,11 +755,12 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             .show()
     }
 
-    // ---------------- SERVICE & EXPENSES PANEL ----------------
+    // ---------------- SERVICE & EXPENSES (DUAL INTERVAL + PAST DATE) ----------------
 
     private fun refreshServicePanel() {
         val currentOdo = FuelServiceManager.getLatestOdo(this)
         val reminders = FuelServiceManager.loadReminders(this)
+        val shortDate = SimpleDateFormat("dd MMM yy", Locale.US)
 
         reminderListContainer.removeAllViews()
         for (r in reminders) {
@@ -706,7 +779,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
             val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             topRow.addView(TextView(this).apply {
-                text = "${r.title} (${r.intervalVal} ${if (r.isKmBased) "km" else "d"})"
+                text = "${r.title} (${FuelServiceManager.formatIntervalLabel(r)})"
                 setTextColor(0xFFF8FAFC.toInt())
                 textSize = 12f
                 setTypeface(null, android.graphics.Typeface.BOLD)
@@ -715,17 +788,25 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             topRow.addView(TextView(this).apply {
                 text = statusStr
                 setTextColor(if (urgent) 0xFFF87171.toInt() else 0xFF6EE7B7.toInt())
-                textSize = 11f
+                textSize = 10.5f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             })
             row.addView(topRow)
 
-            // Progress Bar
+            val lastInfo = "Last done: ${shortDate.format(Date(r.lastDoneMs))}" +
+                if (r.lastDoneOdo > 0) " • %,d km".format(Locale.US, r.lastDoneOdo) else ""
+            row.addView(TextView(this).apply {
+                text = lastInfo
+                setTextColor(0xFF94A3B8.toInt())
+                textSize = 10f
+                setPadding(0, dp(2), 0, 0)
+            })
+
             val barTrack = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setBackgroundColor(0xFF282E3D.toInt())
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply {
-                    topMargin = dp(6)
+                    topMargin = dp(5)
                 }
             }
             val filledWeight = pct.coerceAtLeast(2f)
@@ -745,26 +826,10 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             })
             row.addView(barTrack)
 
-            row.setOnClickListener {
-                AlertDialog.Builder(this)
-                    .setTitle(r.title)
-                    .setMessage("Mark as completed today (at %,d km)?".format(Locale.US, currentOdo))
-                    .setPositiveButton("Mark Done") { _, _ ->
-                        FuelServiceManager.markReminderDone(this, r.id, currentOdo)
-                        refreshAllDataPanels()
-                        Toast.makeText(this, "${r.title} reset!", Toast.LENGTH_SHORT).show()
-                    }
-                    .setNeutralButton("Delete") { _, _ ->
-                        FuelServiceManager.deleteReminder(this, r.id)
-                        refreshAllDataPanels()
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            }
+            row.setOnClickListener { showReminderEditorDialog(r) }
             reminderListContainer.addView(row)
         }
 
-        // Expenses list
         val expenses = FuelServiceManager.loadExpenses(this)
         expenseListContainer.removeAllViews()
         if (expenses.isEmpty()) {
@@ -777,7 +842,6 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             return
         }
 
-        val fmt = SimpleDateFormat("dd MMM yy", Locale.US)
         for (ex in expenses) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -790,7 +854,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             }
             val odoTag = if (ex.odoKm > 0) " • %,d km".format(Locale.US, ex.odoKm) else ""
             row.addView(TextView(this).apply {
-                text = "${fmt.format(Date(ex.timestampMs))}  |  ${ex.category}  |  ₹${ex.amountRs.roundToInt()}"
+                text = "${shortDate.format(Date(ex.timestampMs))}  |  ${ex.category}  |  ₹${ex.amountRs.roundToInt()}"
                 setTextColor(0xFFF8FAFC.toInt())
                 textSize = 12f
                 setTypeface(null, android.graphics.Typeface.BOLD)
@@ -819,58 +883,116 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         }
     }
 
-    private fun showAddReminderDialog() {
+    private fun showReminderEditorDialog(existing: ServiceReminder?) {
+        val latestOdo = FuelServiceManager.getLatestOdo(this)
+        var selectedDoneMs = existing?.lastDoneMs ?: System.currentTimeMillis()
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 20, 48, 8)
         }
-        val etTitle = EditText(this).apply { hint = "Title (e.g. Air Filter / Brake Pads)" }
-        val spUnit = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                arrayOf("Every X km", "Every X days")
-            )
-        }
-        val etInterval = EditText(this).apply {
-            hint = "Interval (e.g. 5000 km or 180 days)"
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-        container.addView(etTitle)
-        container.addView(spUnit)
-        container.addView(etInterval)
 
-        AlertDialog.Builder(this)
-            .setTitle("Add Custom Reminder")
+        val etTitle = EditText(this).apply {
+            hint = "Service Name (e.g. Engine Oil / Chain Lube)"
+            setText(existing?.title.orEmpty())
+        }
+        val btnDoneDate = Button(this).apply {
+            text = "📅 Last Done Date: ${dateDisplayFmt.format(Date(selectedDoneMs))}"
+            isAllCaps = false
+            setOnClickListener {
+                pickDate(selectedDoneMs) { newMs ->
+                    selectedDoneMs = newMs
+                    text = "📅 Last Done Date: ${dateDisplayFmt.format(Date(selectedDoneMs))}"
+                }
+            }
+        }
+        val etDoneOdo = EditText(this).apply {
+            hint = "Last Done Odometer km (e.g. $latestOdo)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            val initOdo = existing?.lastDoneOdo ?: latestOdo
+            if (initOdo > 0) setText(initOdo.toString())
+        }
+        val etIntKm = EditText(this).apply {
+            hint = "Km Interval (0 = off, e.g. 5000 or 500)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            if (existing != null && existing.intervalKm > 0) setText(existing.intervalKm.toString())
+        }
+        val etIntDays = EditText(this).apply {
+            hint = "Days Interval (0 = off | 180=6m, 365=1yr)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            if (existing != null && existing.intervalDays > 0) setText(existing.intervalDays.toString())
+        }
+
+        container.addView(TextView(this).apply { text = "Reminder Title:" })
+        container.addView(etTitle)
+        container.addView(btnDoneDate)
+        container.addView(TextView(this).apply { text = "Last Done Odometer (km):" })
+        container.addView(etDoneOdo)
+        container.addView(TextView(this).apply { text = "Change Interval — KM (optional):" })
+        container.addView(etIntKm)
+        container.addView(TextView(this).apply { text = "Change Interval — DAYS (365 = 1 yr, 180 = 6 mo):" })
+        container.addView(etIntDays)
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Add Service Reminder" else "Edit / Update Reminder")
             .setView(container)
-            .setPositiveButton("Add") { _, _ ->
+            .setPositiveButton("Save") { _, _ ->
                 val title = etTitle.text.toString().trim()
-                val interval = etInterval.text.toString().trim().toIntOrNull()
-                if (title.isEmpty() || interval == null || interval <= 0) {
-                    Toast.makeText(this, "Enter valid title & interval", Toast.LENGTH_SHORT).show()
+                val kmInt = etIntKm.text.toString().trim().toIntOrNull() ?: 0
+                val dayInt = etIntDays.text.toString().trim().toIntOrNull() ?: 0
+                val doneOdo = etDoneOdo.text.toString().trim().toIntOrNull() ?: 0
+                if (title.isEmpty() || (kmInt <= 0 && dayInt <= 0)) {
+                    Toast.makeText(this, "Enter title and at least KM or Days interval", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
-                val isKm = spUnit.selectedItemPosition == 0
-                val r = ServiceReminder(
-                    id = System.currentTimeMillis(),
-                    title = title,
-                    isKmBased = isKm,
-                    intervalVal = interval,
-                    lastDoneOdo = FuelServiceManager.getLatestOdo(this),
-                    lastDoneMs = System.currentTimeMillis()
-                )
-                FuelServiceManager.addReminder(this, r)
+                if (existing == null) {
+                    FuelServiceManager.addReminder(
+                        this,
+                        ServiceReminder(System.currentTimeMillis(), title, kmInt, dayInt, doneOdo, selectedDoneMs)
+                    )
+                } else {
+                    FuelServiceManager.updateReminder(
+                        this,
+                        existing.copy(
+                            title = title,
+                            intervalKm = kmInt,
+                            intervalDays = dayInt,
+                            lastDoneOdo = doneOdo,
+                            lastDoneMs = selectedDoneMs
+                        )
+                    )
+                }
                 refreshAllDataPanels()
+                Toast.makeText(this, "Reminder saved!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+
+        if (existing != null) {
+            builder.setNeutralButton("Delete") { _, _ ->
+                FuelServiceManager.deleteReminder(this, existing.id)
+                refreshAllDataPanels()
+            }
+        }
+        builder.show()
     }
 
     private fun showAddExpenseDialog() {
         val lastOdo = FuelServiceManager.getLatestOdo(this)
+        var selectedDateMs = System.currentTimeMillis()
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 20, 48, 8)
+        }
+        val btnDate = Button(this).apply {
+            text = "📅 Date: ${dateDisplayFmt.format(Date(selectedDateMs))} (Tap to change)"
+            isAllCaps = false
+            setOnClickListener {
+                pickDate(selectedDateMs) { newMs ->
+                    selectedDateMs = newMs
+                    text = "📅 Date: ${dateDisplayFmt.format(Date(selectedDateMs))}"
+                }
+            }
         }
         val spCat = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -891,6 +1013,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         val etNote = EditText(this).apply {
             hint = "Note (e.g. Motul 7100 10W30)"
         }
+        container.addView(btnDate)
         container.addView(TextView(this).apply { text = "Category:" })
         container.addView(spCat)
         container.addView(etAmt)
@@ -908,7 +1031,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
                 }
                 val ex = ExpenseEntry(
                     id = System.currentTimeMillis(),
-                    timestampMs = System.currentTimeMillis(),
+                    timestampMs = selectedDateMs,
                     category = spCat.selectedItem.toString(),
                     amountRs = amt,
                     odoKm = etOdo.text.toString().trim().toIntOrNull() ?: 0,
@@ -1029,7 +1152,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         }
     }
 
-    // ---------------- NAV & SETTINGS ----------------
+    // ---------------- NAV UPGRADES (SAVED PLACES, PIT-STOP, RECENTS) ----------------
 
     private fun setupNavControls() {
         etDestination.setOnEditorActionListener { _, actionId, _ ->
@@ -1040,7 +1163,13 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         }
         btnStartNav.setOnClickListener { launchDirectBikeNavigation() }
         btnOpenMaps.setOnClickListener { openGoogleMapsApp() }
-        btnNearestPump.setOnClickListener { openNearestPetrolPump() }
+        btnNearestPump.setOnClickListener { openMapsSearch("petrol pump") }
+        btnNearestMechanic.setOnClickListener { openMapsSearch("motorcycle repair puncture") }
+
+        wireSavedPlace(btnPlaceHome, "place_home", "🏠 HOME")
+        wireSavedPlace(btnPlaceWork, "place_work", "💼 WORK")
+        wireSavedPlace(btnPlaceGarage, "place_garage", "🔧 GARAGE")
+        wireSavedPlace(btnPlaceFav, "place_fav", "⭐ FAV RIDE")
 
         findViewById<Button>(R.id.btnTestLeft).setOnClickListener {
             HomeSyncManager.setNavigationActive(true)
@@ -1063,6 +1192,162 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             HomeSyncManager.setNavigationActive(false)
         }
     }
+
+    private fun wireSavedPlace(btn: Button, key: String, label: String) {
+        btn.setOnClickListener {
+            val saved = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(key, "").orEmpty()
+            if (saved.isBlank()) {
+                showEditSavedPlaceDialog(key, label)
+            } else {
+                navigateToDestination(saved)
+            }
+        }
+        btn.setOnLongClickListener {
+            showEditSavedPlaceDialog(key, label)
+            true
+        }
+    }
+
+    private fun showEditSavedPlaceDialog(key: String, label: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val et = EditText(this).apply {
+            hint = "Enter address or place name"
+            setText(prefs.getString(key, ""))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 20, 48, 8)
+            addView(et)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Set $label")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putString(key, et.text.toString().trim()).apply()
+                refreshSavedPlacesUi()
+                Toast.makeText(this, "$label saved!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun refreshSavedPlacesUi() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        fun labelFor(key: String, base: String): String {
+            val has = !prefs.getString(key, "").isNullOrBlank()
+            return if (has) base else "$base (+)"
+        }
+        btnPlaceHome.text = labelFor("place_home", "🏠 HOME")
+        btnPlaceWork.text = labelFor("place_work", "💼 WORK")
+        btnPlaceGarage.text = labelFor("place_garage", "🔧 GARAGE")
+        btnPlaceFav.text = labelFor("place_fav", "⭐ FAV RIDE")
+    }
+
+    private fun saveRecentDestination(dest: String) {
+        val clean = dest.trim()
+        if (clean.isEmpty()) return
+        val list = loadRecentDestinations().filterNot { it.equals(clean, ignoreCase = true) }.toMutableList()
+        list.add(0, clean)
+        val arr = JSONArray()
+        list.take(4).forEach { arr.put(it) }
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_RECENT_DEST, arr.toString()).apply()
+        refreshRecentDestinationsUi()
+    }
+
+    private fun loadRecentDestinations(): List<String> {
+        val raw = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_RECENT_DEST, null) ?: return emptyList()
+        val out = mutableListOf<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "").trim()
+                if (s.isNotEmpty()) out.add(s)
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun refreshRecentDestinationsUi() {
+        val recents = loadRecentDestinations()
+        recentDestContainer.removeAllViews()
+        if (recents.isEmpty()) {
+            recentDestContainer.addView(TextView(this).apply {
+                text = "Your recent bike searches will appear here for 1-tap launch."
+                setTextColor(0xFF64748B.toInt())
+                textSize = 11f
+            })
+            return
+        }
+        for (place in recents) {
+            val chip = TextView(this).apply {
+                text = "↗  $place"
+                setTextColor(0xFFE2E8F0.toInt())
+                textSize = 12f
+                setBackgroundColor(0xFF171A22.toInt())
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                setOnClickListener { navigateToDestination(place) }
+            }
+            recentDestContainer.addView(chip)
+        }
+    }
+
+    private fun launchDirectBikeNavigation() {
+        val dest = etDestination.text?.toString()?.trim().orEmpty()
+        if (dest.isEmpty()) {
+            openGoogleMapsApp()
+            return
+        }
+        saveRecentDestination(dest)
+        navigateToDestination(dest)
+    }
+
+    private fun navigateToDestination(dest: String) {
+        try {
+            val uri = Uri.parse("google.navigation:q=${Uri.encode(dest)}&mode=l")
+            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") })
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(dest)}")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Google Maps not found", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openMapsSearch(query: String) {
+        try {
+            val uri = Uri.parse("geo:0,0?q=${Uri.encode(query)}")
+            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") })
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(query)}")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Google Maps not found", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openGoogleMapsApp() {
+        val launchIntent = packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        } else {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Google Maps not installed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // ---------------- SETTINGS (65C FIX: 50–130 RANGE) ----------------
 
     private fun setupSettingControls() {
         btnInt5m.setOnClickListener { selectAutoLogInterval(5) }
@@ -1154,7 +1439,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 20, 48, 8)
             addView(TextView(this@MainActivity).apply {
-                text = String.format(Locale.US, "ESP32 currently reads: %.2f V (Ratio %.2f)\nEnter Multimeter voltage:", liveV, currentCal)
+                text = String.format(Locale.US, "ESP32 reads: %.2f V (Ratio %.2f)\nEnter Multimeter voltage:", liveV, currentCal)
             })
             addView(etReal)
         }
@@ -1196,7 +1481,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             setText(String.format(Locale.US, "%.1f", lowVoltLimit))
         }
         val etHotC = EditText(this).apply {
-            hint = "High Engine Temp °C (70–130)"
+            hint = "High Engine Temp °C (50–130, e.g. 65)"
             inputType = InputType.TYPE_CLASS_NUMBER
             setText(hotTempLimit.toString())
         }
@@ -1205,7 +1490,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         container.addView(etCal)
         container.addView(TextView(this).apply { text = "\nLow Battery Warning (V):" })
         container.addView(etLowV)
-        container.addView(TextView(this).apply { text = "\nEngine High Temp Alert (70–130 °C):" })
+        container.addView(TextView(this).apply { text = "\nEngine High Temp Alert (50–130 °C):" })
         container.addView(etHotC)
 
         AlertDialog.Builder(this)
@@ -1214,7 +1499,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             .setPositiveButton("Save & Sync") { _, _ ->
                 val newCal = (etCal.text.toString().toFloatOrNull() ?: calVal).coerceIn(3.0f, 9.0f)
                 val newLow = (etLowV.text.toString().toFloatOrNull() ?: lowVoltLimit).coerceIn(9.0f, 13.5f)
-                val newHot = (etHotC.text.toString().toIntOrNull() ?: hotTempLimit).coerceIn(70, 130)
+                val newHot = (etHotC.text.toString().toIntOrNull() ?: hotTempLimit).coerceIn(50, 130)
 
                 lowVoltLimit = newLow
                 hotTempLimit = newHot
@@ -1224,62 +1509,21 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
                     .putInt(KEY_HOT_TEMP, newHot)
                     .apply()
                 refreshHealthCharts()
+                updateBikeXrayUi()
 
                 if (isBleConnected) {
                     BleNavManager.sendRemoteCommand(String.format(Locale.US, "CAL:%.2f", newCal))
                     BleNavManager.sendRemoteCommand(String.format(Locale.US, "LIM:%.1f|%d", newLow, newHot))
-                    Toast.makeText(this, "Synced to ESP32!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Saved & synced (${newHot}°C)!", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "Saved locally (connect ESP32 to sync)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Saved locally (${newHot}°C)", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun launchDirectBikeNavigation() {
-        val dest = etDestination.text?.toString()?.trim().orEmpty()
-        if (dest.isEmpty()) {
-            openGoogleMapsApp()
-            return
-        }
-        try {
-            val uri = Uri.parse("google.navigation:q=${Uri.encode(dest)}&mode=l")
-            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") })
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(dest)}")))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Google Maps not found", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun openNearestPetrolPump() {
-        try {
-            val uri = Uri.parse("geo:0,0?q=petrol+pump")
-            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.google.android.apps.maps") })
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=petrol+pump")))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Google Maps not found", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun openGoogleMapsApp() {
-        val launchIntent = packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
-        if (launchIntent != null) {
-            startActivity(launchIntent)
-        } else {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Google Maps not installed", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    // ---------------- LIFECYCLE & BLE CALLBACKS ----------------
 
     override fun onResume() {
         super.onResume()
@@ -1311,6 +1555,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         tvHomeBleStatus.text = "ESP32: $statusText"
         btnHomeConnect.text = if (connected) "DISCONNECT" else "CONNECT"
         tvRideSummary.text = HealthLogManager.getRideSummaryText()
+        updateBikeXrayUi()
 
         if (connected) {
             tvBlePill.text = if (HomeSyncManager.isBatterySaverActive()) "● ECO ON" else "● CONNECTED"
@@ -1319,9 +1564,9 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             tvBlePill.text = "● STANDBY"
             tvBlePill.setTextColor(0xFF94A3B8.toInt())
             tvBikeVolt.text = "--.- V"
-            tvBikeVoltStatus.text = "WAITING FOR ESP32..."
+            tvBikeVoltStatus.text = "WAITING ESP32"
             tvBikeVoltStatus.setTextColor(0xFFE2E8F0.toInt())
-            tvCrankGrade.text = "• CRANK: --"
+            tvCrankGrade.text = "CRANK: --"
             tvCrankGrade.setTextColor(0xFFCBD5E1.toInt())
         }
     }
@@ -1334,6 +1579,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             suppressMinimalSwitch = false
         }
 
+        updateBikeXrayUi()
         if (!isBleConnected) return
 
         val alertMsg = HealthLogManager.recordTelemetry(applicationContext, telemetry, lowVoltLimit, hotTempLimit)
@@ -1349,8 +1595,8 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             tvBikeVolt.text = String.format(Locale.US, "%.1f V", v)
             when {
                 v > 14.8f -> {
-                    tvBikeVoltStatus.text = "OVERCHARGE ALERT!"
-                    tvBikeVoltStatus.setTextColor(0xFFFCA5A5.toInt())
+                    tvBikeVoltStatus.text = "OVERCHARGE!"
+                    tvBikeVoltStatus.setTextColor(0xFFFACC15.toInt())
                 }
                 v >= 13.4f -> {
                     tvBikeVoltStatus.text = "CHARGING OK"
@@ -1362,7 +1608,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
                 }
                 else -> {
                     tvBikeVoltStatus.text = "LOW BATTERY!"
-                    tvBikeVoltStatus.setTextColor(0xFFFCA5A5.toInt())
+                    tvBikeVoltStatus.setTextColor(0xFFFACC15.toInt())
                 }
             }
         } else {
@@ -1372,7 +1618,7 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
         }
 
         val (gradeLabel, gradeColor) = HealthLogManager.getCrankingGrade(telemetry.voltMin)
-        tvCrankGrade.text = "• $gradeLabel"
+        tvCrankGrade.text = gradeLabel
         tvCrankGrade.setTextColor(gradeColor)
 
         tvBikeVoltMin.text = if (telemetry.voltMin >= 1.0f) {
@@ -1385,14 +1631,22 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
 
         if (telemetry.engineTempC >= 0) {
             tvEngineTemp.text = "${telemetry.engineTempC} °C"
-            if (telemetry.engineTempC >= hotTempLimit) {
-                tvEngineTemp.setTextColor(0xFFF87171.toInt())
-                tvEngineTempStatus.text = "HIGH TEMP!"
-                tvEngineTempStatus.setTextColor(0xFFF87171.toInt())
-            } else {
-                tvEngineTemp.setTextColor(0xFFFFFFFF.toInt())
-                tvEngineTempStatus.text = "COOLANT OK"
-                tvEngineTempStatus.setTextColor(0xFF34D399.toInt())
+            when {
+                telemetry.engineTempC >= hotTempLimit -> {
+                    tvEngineTemp.setTextColor(0xFFF87171.toInt())
+                    tvEngineTempStatus.text = "HIGH TEMP!"
+                    tvEngineTempStatus.setTextColor(0xFFF87171.toInt())
+                }
+                telemetry.engineTempC < 45 -> {
+                    tvEngineTemp.setTextColor(0xFF38BDF8.toInt())
+                    tvEngineTempStatus.text = "COLD ENGINE"
+                    tvEngineTempStatus.setTextColor(0xFF38BDF8.toInt())
+                }
+                else -> {
+                    tvEngineTemp.setTextColor(0xFFFFFFFF.toInt())
+                    tvEngineTempStatus.text = "COOLANT OK"
+                    tvEngineTempStatus.setTextColor(0xFF34D399.toInt())
+                }
             }
         } else {
             tvEngineTemp.text = "-- °C"
@@ -1422,6 +1676,14 @@ class MainActivity : AppCompatActivity(), BleNavManager.Listener {
             tvCardCity.text = city
             tvCardAqi.text = "AQI $aqi"
             tvCardAlt.text = "ALT $alt"
+        } else if (preview.contains("Stopped", ignoreCase = true)) {
+            tvNavMirrorTitle.text = "OLED NAV MIRROR • STANDBY"
+            tvNavMirrorTitle.setTextColor(0xFF94A3B8.toInt())
+            tvNavMirrorBody.text = "Waiting for active Google Maps navigation..."
+        } else if (dir.isNotEmpty() && !dir.startsWith("#")) {
+            tvNavMirrorTitle.text = "OLED NAV MIRROR • LIVE"
+            tvNavMirrorTitle.setTextColor(0xFF34D399.toInt())
+            tvNavMirrorBody.text = preview
         }
     }
 
