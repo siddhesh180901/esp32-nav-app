@@ -2,9 +2,10 @@ package com.esp32.navlite
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -14,9 +15,8 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class BikeXrayView @JvmOverloads constructor(
     context: Context,
@@ -24,105 +24,121 @@ class BikeXrayView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    companion object {
+        /**
+         * Ambient-aware CBR250R return-pipe to estimated engine temp curve.
+         * Anchored at (ambient -> ambient) and (63C fan-on pipe -> 101C factory fan-on).
+         */
+        fun estimateEngineTemp(pipeTempC: Int, ambientTempC: Int = 26): Int {
+            if (pipeTempC < 0) return -1
+            val amb = ambientTempC.coerceIn(15, 42)
+            if (pipeTempC <= amb) return pipeTempC
+            val slope = (101f - amb) / (63f - amb)
+            return (amb + (pipeTempC - amb) * slope).roundToInt().coerceIn(pipeTempC, 145)
+        }
+    }
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun sp(v: Float) = v * resources.displayMetrics.scaledDensity
+
     private var isConnected = false
     private var liveVolt = 0f
-    private var liveTempC = -1
+    private var livePipeTempC = -1
+    private var liveAmbientTempC = 26
     private var lowVoltLim = 11.8f
     private var hotTempLim = 65
 
-    private var pulseFactor = 0.6f
+    private var pulseFactor = 0.65f
     private var pulseAnim: ValueAnimator? = null
+    private var bikeBitmap: Bitmap? = null
+    private var bitmapChecked = false
 
-    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#66000000")
+    private val clipPath = Path()
+    private val imgRect = RectF()
+    private val rectTemp = RectF()
+
+    private val blackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
         style = Paint.Style.FILL
     }
-    private val tyrePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#0D0F14")
-        style = Paint.Style.STROKE
-        strokeWidth = 7.5f
-    }
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#475569")
-        style = Paint.Style.STROKE
-        strokeWidth = 2.0f
-    }
-    private val spokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#334155")
-        strokeWidth = 1.4f
-    }
-    private val bodyFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#181C24")
-        style = Paint.Style.FILL
-    }
-    private val bodyStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#64748B")
-        style = Paint.Style.STROKE
-        strokeWidth = 1.6f
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val accentRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#DC2626")
-        style = Paint.Style.STROKE
-        strokeWidth = 2.0f
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val metalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#94A3B8")
-        style = Paint.Style.STROKE
-        strokeWidth = 2.8f
-        strokeCap = Paint.Cap.ROUND
-    }
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val zoneFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    private val zoneStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val coreStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.7f
-        strokeJoin = Paint.Join.ROUND
+        strokeWidth = dp(1.5f)
     }
     private val leaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f
+        strokeWidth = dp(1.3f)
+        strokeCap = Paint.Cap.ROUND
     }
-    private val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#D911141B")
+    private val boxBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CC0D1017")
         style = Paint.Style.FILL
     }
-    private val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 9.2f
+    private val boxBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1.2f)
+    }
+    private val labelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = sp(8.2f)
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        letterSpacing = 0.08f
+    }
+    private val valueTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = sp(12.2f)
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
-    private val hintTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#64748B")
-        textSize = 8.2f
+    private val subValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CBD5E1")
+        textSize = sp(8.5f)
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
-
-    private val pathTemp = Path()
-    private val rectTemp = RectF()
+    private val logoCbrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#F1F5F9")
+        textSize = sp(15.5f)
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+        letterSpacing = 0.06f
+    }
+    private val logoModelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CBD5E1")
+        textSize = sp(10.5f)
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+        letterSpacing = 0.10f
+    }
+    private val logoRedLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#DC2626")
+        strokeWidth = dp(1.8f)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val missingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#94A3B8")
+        textSize = sp(11f)
+        textAlign = Paint.Align.CENTER
+    }
 
     fun updateState(
         connected: Boolean,
         volt: Float,
         tempC: Int,
         lowVoltLimit: Float,
-        hotTempLimit: Int
+        hotTempLimit: Int,
+        ambientTempC: Int = 26
     ) {
         isConnected = connected
         liveVolt = volt
-        liveTempC = tempC
+        livePipeTempC = tempC
         lowVoltLim = lowVoltLimit
         hotTempLim = hotTempLimit
+        if (ambientTempC in 10..50) liveAmbientTempC = ambientTempC
 
-        val needPulse = connected && (isEngineHot() || isBatteryWarn())
-        if (needPulse) {
+        if (connected && (isEngineHot() || isBatteryWarn())) {
             startPulse()
         } else {
             stopPulse()
@@ -130,23 +146,36 @@ class BikeXrayView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun isEngineHot(): Boolean = isConnected && liveTempC >= hotTempLim
+    private fun ensureBitmapLoaded() {
+        if (bitmapChecked) return
+        bitmapChecked = true
+        val resId = resources.getIdentifier("img_cbr_xray", "drawable", context.packageName)
+        if (resId != 0) {
+            try {
+                bikeBitmap = BitmapFactory.decodeResource(resources, resId)
+            } catch (_: Exception) {
+                bikeBitmap = null
+            }
+        }
+    }
+
+    private fun isEngineHot(): Boolean = isConnected && livePipeTempC >= hotTempLim
 
     private fun isBatteryWarn(): Boolean =
         isConnected && liveVolt >= 1.0f && (liveVolt < lowVoltLim || liveVolt > 14.8f)
 
     private fun engineZoneColor(): Int {
-        if (!isConnected || liveTempC < 0) return Color.parseColor("#475569")
+        if (!isConnected || livePipeTempC < 0) return Color.parseColor("#64748B")
         return when {
-            liveTempC >= hotTempLim -> Color.parseColor("#EF4444") // Hot Red
-            liveTempC >= hotTempLim - 6 -> Color.parseColor("#F97316") // Warm-High Orange
-            liveTempC >= 45 -> Color.parseColor("#22D3EE") // Normal Warm Cyan
-            else -> Color.parseColor("#3B82F6") // Cold Blue
+            livePipeTempC >= hotTempLim -> Color.parseColor("#EF4444") // Overheat Red
+            livePipeTempC >= 58 -> Color.parseColor("#F97316")         // Fan/Hot Orange
+            livePipeTempC >= 42 -> Color.parseColor("#22D3EE")         // Warming Cyan
+            else -> Color.parseColor("#3B82F6")                        // Cold Ice Blue
         }
     }
 
     private fun batteryZoneColor(): Int {
-        if (!isConnected || liveVolt < 1.0f) return Color.parseColor("#475569")
+        if (!isConnected || liveVolt < 1.0f) return Color.parseColor("#64748B")
         return if (liveVolt < lowVoltLim || liveVolt > 14.8f) {
             Color.parseColor("#FACC15") // Warning Yellow
         } else {
@@ -157,7 +186,7 @@ class BikeXrayView @JvmOverloads constructor(
     private fun startPulse() {
         if (pulseAnim?.isRunning == true) return
         pulseAnim = ValueAnimator.ofFloat(0.35f, 1.0f).apply {
-            duration = 750L
+            duration = 700L
             repeatMode = ValueAnimator.REVERSE
             repeatCount = ValueAnimator.INFINITE
             addUpdateListener {
@@ -171,7 +200,13 @@ class BikeXrayView @JvmOverloads constructor(
     private fun stopPulse() {
         pulseAnim?.cancel()
         pulseAnim = null
-        pulseFactor = 0.65f
+        pulseFactor = 0.7f
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        clipPath.reset()
+        clipPath.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), dp(12f), dp(12f), Path.Direction.CW)
     }
 
     override fun onDetachedFromWindow() {
@@ -185,212 +220,176 @@ class BikeXrayView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Virtual 320 x 165 coordinate space scaled cleanly without distortion
-        val vw = 320f
-        val vh = 165f
-        val scale = min(w / vw, h / vh)
-        val dx = (w - vw * scale) / 2f
-        val dy = (h - vh * scale) / 2f
+        ensureBitmapLoaded()
 
-        canvas.save()
-        canvas.translate(dx, dy)
-        canvas.scale(scale, scale)
+        val save = canvas.save()
+        canvas.clipPath(clipPath)
+        canvas.drawRect(0f, 0f, w, h, blackPaint)
 
-        // Subtle cockpit floor glow
-        rectTemp.set(42f, 134f, 278f, 149f)
-        canvas.drawOval(rectTemp, shadowPaint)
+        val bmp = bikeBitmap
+        if (bmp != null) {
+            val imgAspect = bmp.width.toFloat() / bmp.height.toFloat()
+            val drawW = w
+            val drawH = drawW / imgAspect
+            val imgTop = ((h - drawH) * 0.48f).coerceAtLeast(dp(10f))
+            imgRect.set(0f, imgTop, drawW, imgTop + drawH)
+            canvas.drawBitmap(bmp, null, imgRect, bmpPaint)
 
-        // 1. WHEELS (Rear & Front)
-        drawWheel(canvas, 78f, 113f, 27f)
-        drawWheel(canvas, 244f, 113f, 27f)
+            // Mask the AI "CBR 25DR" typo cleanly (strictly above tail cowl)
+            rectTemp.set(0f, 0f, drawW * 0.345f, imgTop + drawH * 0.188f)
+            canvas.drawRect(rectTemp, blackPaint)
+        } else {
+            imgRect.set(0f, dp(24f), w, h - dp(24f))
+            canvas.drawText("Upload img_cbr_xray.png to res/drawable", w / 2f, h / 2f, missingPaint)
+        }
 
-        // 2. SWINGARM & FRONT FORKS
-        metalPaint.strokeWidth = 3.2f
-        canvas.drawLine(78f, 113f, 142f, 108f, metalPaint) // Swingarm
-        metalPaint.color = Color.parseColor("#CBD5E1")
-        metalPaint.strokeWidth = 3.0f
-        canvas.drawLine(244f, 113f, 214f, 46f, metalPaint) // Front fork
-        metalPaint.color = Color.parseColor("#94A3B8")
-        metalPaint.strokeWidth = 2.2f
-        canvas.drawLine(212f, 49f, 200f, 52f, metalPaint) // Clip-on handlebar
+        // Crisp CBR 250R Racing Badge (Top-Left)
+        canvas.drawText("CBR", dp(10f), dp(21f), logoCbrPaint)
+        canvas.drawText("250R", dp(18f), dp(33f), logoModelPaint)
+        canvas.drawLine(dp(10f), dp(37f), dp(68f), dp(37f), logoRedLinePaint)
 
-        // 3. ANGULAR CBR250R EXHAUST MUFFLER
-        pathTemp.reset()
-        pathTemp.moveTo(148f, 122f)
-        pathTemp.lineTo(126f, 121f)
-        pathTemp.lineTo(74f, 101f)
-        pathTemp.lineTo(70f, 94f)
-        pathTemp.lineTo(80f, 90f)
-        pathTemp.lineTo(130f, 113f)
-        pathTemp.close()
-        bodyFillPaint.color = Color.parseColor("#232834")
-        canvas.drawPath(pathTemp, bodyFillPaint)
-        canvas.drawPath(pathTemp, bodyStrokePaint)
+        // Exact X-Ray Coordinates on 246876.png
+        val battX = imgRect.left + imgRect.width() * 0.485f
+        val battY = imgRect.top + imgRect.height() * 0.415f
+        val engX = imgRect.left + imgRect.width() * 0.530f
+        val engY = imgRect.top + imgRect.height() * 0.635f
+        val cylX = imgRect.left + imgRect.width() * 0.568f
+        val cylY = imgRect.top + imgRect.height() * 0.515f
 
-        // 4. CBR250R CHASSIS, TAIL, TANK & FULL FAIRING SILHOUETTE
-        pathTemp.reset()
-        // Sharp tail -> split seats -> sculpted tank -> nose fairing -> belly pan
-        pathTemp.moveTo(46f, 60f)
-        pathTemp.lineTo(94f, 63f)   // Pillion seat
-        pathTemp.lineTo(106f, 70f)  // Step down to rider seat
-        pathTemp.lineTo(146f, 73f)  // Rider seat
-        pathTemp.quadTo(166f, 44f, 198f, 49f) // CBR Fuel tank hump
-        pathTemp.lineTo(214f, 52f)
-        pathTemp.lineTo(234f, 34f)  // Windscreen top
-        pathTemp.lineTo(251f, 48f)  // Nose cowl
-        pathTemp.lineTo(266f, 62f)  // Sharp CBR headlight nose
-        pathTemp.lineTo(246f, 76f)  // Side fairing intake
-        pathTemp.lineTo(222f, 116f) // Lower fairing front
-        pathTemp.lineTo(154f, 123f) // Belly pan
-        pathTemp.lineTo(140f, 104f) // Frame pivot
-        pathTemp.lineTo(116f, 92f)  // Subframe underside
-        pathTemp.lineTo(54f, 68f)   // Tail underside
-        pathTemp.close()
-
-        bodyFillPaint.shader = LinearGradient(
-            46f, 34f, 266f, 125f,
-            Color.parseColor("#212632"),
-            Color.parseColor("#11141B"),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(pathTemp, bodyFillPaint)
-        bodyFillPaint.shader = null
-        canvas.drawPath(pathTemp, bodyStrokePaint)
-
-        // CBR Racing Red Fairing & Tail Accent Stripes
-        canvas.drawLine(56f, 64f, 92f, 66f, accentRedPaint)
-        canvas.drawLine(162f, 56f, 206f, 56f, accentRedPaint)
-        canvas.drawLine(218f, 68f, 255f, 62f, accentRedPaint)
-
-        // Headlight Slit
-        bgPaint.color = if (isConnected) Color.parseColor("#F8FAFC") else Color.parseColor("#475569")
-        pathTemp.reset()
-        pathTemp.moveTo(251f, 53f)
-        pathTemp.lineTo(263f, 61f)
-        pathTemp.lineTo(254f, 64f)
-        pathTemp.close()
-        canvas.drawPath(pathTemp, bgPaint)
-
-        // 5. X-RAY ZONE A: BATTERY (Under Rider Seat)
+        // 1. LIVE BATTERY X-RAY GLOW (Under Rider Seat)
         val battColor = batteryZoneColor()
-        val battAlpha = if (isBatteryWarn()) (110 + (120 * pulseFactor)).toInt() else if (isConnected) 115 else 35
-        val bx = 127f
-        val by = 82f
+        val battAlpha = when {
+            isBatteryWarn() -> (130 + (110 * pulseFactor)).toInt()
+            isConnected && liveVolt >= 1.0f -> 150
+            else -> 55
+        }
+        val battR = imgRect.height() * 0.15f
         glowPaint.shader = RadialGradient(
-            bx, by, 26f,
+            battX, battY, max(dp(16f), battR),
             Color.argb(battAlpha, Color.red(battColor), Color.green(battColor), Color.blue(battColor)),
             Color.TRANSPARENT,
             Shader.TileMode.CLAMP
         )
-        canvas.drawCircle(bx, by, 26f, glowPaint)
+        canvas.drawCircle(battX, battY, max(dp(16f), battR), glowPaint)
         glowPaint.shader = null
 
-        zoneFillPaint.color = Color.argb(95, Color.red(battColor), Color.green(battColor), Color.blue(battColor))
-        zoneStrokePaint.color = battColor
-        rectTemp.set(114f, 74f, 140f, 91f)
-        canvas.drawRoundRect(rectTemp, 3f, 3f, zoneFillPaint)
-        canvas.drawRoundRect(rectTemp, 3f, 3f, zoneStrokePaint)
-        // Battery terminals
-        canvas.drawRect(118f, 71f, 123f, 74f, zoneStrokePaint)
-        canvas.drawRect(131f, 71f, 136f, 74f, zoneStrokePaint)
-        // Lightning bolt / + sign inside battery
-        zoneStrokePaint.strokeWidth = 1.4f
-        canvas.drawLine(127f, 78f, 127f, 87f, zoneStrokePaint)
-        canvas.drawLine(123f, 82.5f, 131f, 82.5f, zoneStrokePaint)
+        val bw = imgRect.width() * 0.026f
+        val bh = imgRect.height() * 0.052f
+        coreStrokePaint.color = Color.argb(if (isConnected) 210 else 95, Color.red(battColor), Color.green(battColor), Color.blue(battColor))
+        rectTemp.set(battX - bw, battY - bh, battX + bw, battY + bh)
+        canvas.drawRoundRect(rectTemp, dp(2f), dp(2f), coreStrokePaint)
 
-        // 6. X-RAY ZONE B: ENGINE BLOCK (Center-Lower Frame)
+        // 2. LIVE ENGINE X-RAY GLOW (Clutch Cover + Cylinder Block)
         val engColor = engineZoneColor()
-        val engAlpha = if (isEngineHot()) (120 + (120 * pulseFactor)).toInt() else if (isConnected && liveTempC >= 0) 125 else 35
-        val ex = 182f
-        val ey = 97f
+        val engAlpha = when {
+            isEngineHot() -> (145 + (100 * pulseFactor)).toInt()
+            isConnected && livePipeTempC >= 0 -> 175
+            else -> 50
+        }
+        val engR = imgRect.height() * 0.22f
         glowPaint.shader = RadialGradient(
-            ex, ey, 36f,
+            engX, engY, max(dp(22f), engR),
             Color.argb(engAlpha, Color.red(engColor), Color.green(engColor), Color.blue(engColor)),
             Color.TRANSPARENT,
             Shader.TileMode.CLAMP
         )
-        canvas.drawCircle(ex, ey, 36f, glowPaint)
+        canvas.drawCircle(engX, engY, max(dp(22f), engR), glowPaint)
+
+        val cylR = imgRect.height() * 0.14f
+        glowPaint.shader = RadialGradient(
+            cylX, cylY, max(dp(14f), cylR),
+            Color.argb((engAlpha * 0.65f).toInt(), Color.red(engColor), Color.green(engColor), Color.blue(engColor)),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cylX, cylY, max(dp(14f), cylR), glowPaint)
         glowPaint.shader = null
 
-        // Stylized CBR250R DOHC Single Cylinder + Crankcase
-        zoneFillPaint.color = Color.argb(90, Color.red(engColor), Color.green(engColor), Color.blue(engColor))
-        zoneStrokePaint.color = engColor
-        zoneStrokePaint.strokeWidth = 1.7f
-        pathTemp.reset()
-        pathTemp.moveTo(168f, 77f)  // Cylinder head top-left
-        pathTemp.lineTo(195f, 75f)  // Cylinder head top-right
-        pathTemp.lineTo(203f, 96f)  // Cylinder front
-        pathTemp.lineTo(198f, 114f) // Crankcase bottom-front
-        pathTemp.lineTo(162f, 115f) // Crankcase bottom-rear
-        pathTemp.lineTo(157f, 97f)  // Clutch side
-        pathTemp.close()
-        canvas.drawPath(pathTemp, zoneFillPaint)
-        canvas.drawPath(pathTemp, zoneStrokePaint)
-        // Clutch cover ring & cylinder fins
-        canvas.drawCircle(174f, 104f, 8f, zoneStrokePaint)
-        canvas.drawLine(171f, 83f, 194f, 82f, zoneStrokePaint)
-        canvas.drawLine(170f, 89f, 197f, 88f, zoneStrokePaint)
-
-        // 7. CALLOUT TAGS (Leader Lines + Pills)
-        val battLabel = when {
-            !isConnected || liveVolt < 1.0f -> "BATT --.-V"
-            liveVolt > 14.8f -> String.format(Locale.US, "HI %.1fV!", liveVolt)
-            liveVolt < lowVoltLim -> String.format(Locale.US, "LOW %.1fV!", liveVolt)
-            else -> String.format(Locale.US, "BATT %.1fV", liveVolt)
+        // 3. OPTION A CALLOUT BOX 1 — BATTERY (Top Center)
+        val battVal = if (isConnected && liveVolt >= 1.0f) {
+            String.format(Locale.US, "%.1f V", liveVolt)
+        } else "--.- V"
+        val battTitle = when {
+            isBatteryWarn() && liveVolt > 14.8f -> "BATT HIGH!"
+            isBatteryWarn() -> "BATT LOW!"
+            else -> "BATTERY"
         }
-        drawCallout(canvas, 120f, 73f, 66f, 24f, battLabel, battColor)
-
-        val engLabel = when {
-            !isConnected || liveTempC < 0 -> "ENG --°C"
-            liveTempC >= hotTempLim -> "HOT ${liveTempC}°C!"
-            liveTempC < 45 -> "COLD ${liveTempC}°C"
-            else -> "ENG ${liveTempC}°C"
-        }
-        drawCallout(canvas, 194f, 76f, 252f, 24f, engLabel, engColor)
-
-        // Bottom subtle legend
-        canvas.drawText(
-            "ENG: Blue Cold → Red Hot   •   BATT: Green OK / Yellow Warn   (Tap for Graphs)",
-            vw / 2f,
-            159f,
-            hintTextPaint
+        drawHudBox(
+            canvas = canvas,
+            anchorX = battX,
+            anchorY = battY - bh,
+            boxCx = w * 0.44f,
+            boxTop = dp(6f),
+            line1 = battTitle,
+            line2 = battVal,
+            line3 = null,
+            accent = battColor,
+            anchorBelowBox = true
         )
 
-        canvas.restore()
+        // 4. OPTION A CALLOUT BOX 2 — ENGINE + PIPE TEMP (Bottom Center-Right)
+        val estEng = estimateEngineTemp(livePipeTempC, liveAmbientTempC)
+        val engTitle = if (isEngineHot()) "ENG HOT!" else "ENGINE"
+        val engMain = if (isConnected && estEng >= 0) "~${estEng}°C" else "-- °C"
+        val pipeSub = if (isConnected && livePipeTempC >= 0) "PIPE ${livePipeTempC}°C" else "PIPE --°C"
+        drawHudBox(
+            canvas = canvas,
+            anchorX = engX,
+            anchorY = engY + imgRect.height() * 0.08f,
+            boxCx = w * 0.59f,
+            boxTop = h - dp(42f),
+            line1 = engTitle,
+            line2 = engMain,
+            line3 = pipeSub,
+            accent = engColor,
+            anchorBelowBox = false
+        )
+
+        canvas.restoreToCount(save)
     }
 
-    private fun drawWheel(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        canvas.drawCircle(cx, cy, r, tyrePaint)
-        canvas.drawCircle(cx, cy, r - 6.5f, rimPaint)
-        canvas.drawCircle(cx, cy, 4.5f, rimPaint)
-        for (i in 0 until 5) {
-            val ang = Math.toRadians(i * 72.0)
-            val x2 = cx + (r - 7f) * cos(ang).toFloat()
-            val y2 = cy + (r - 7f) * sin(ang).toFloat()
-            canvas.drawLine(cx, cy, x2, y2, spokePaint)
-        }
-    }
-
-    private fun drawCallout(
+    private fun drawHudBox(
         canvas: Canvas,
-        fromX: Float,
-        fromY: Float,
+        anchorX: Float,
+        anchorY: Float,
         boxCx: Float,
-        boxCy: Float,
-        text: String,
-        accentColor: Int
+        boxTop: Float,
+        line1: String,
+        line2: String,
+        line3: String?,
+        accent: Int,
+        anchorBelowBox: Boolean
     ) {
-        leaderPaint.color = accentColor
-        canvas.drawLine(fromX, fromY, boxCx, boxCy + 9f, leaderPaint)
-        canvas.drawCircle(fromX, fromY, 2.3f, zoneStrokePaint.apply { color = accentColor })
+        val w1 = labelTextPaint.measureText(line1)
+        val w2 = valueTextPaint.measureText(line2)
+        val w3 = if (line3 != null) subValuePaint.measureText(line3) else 0f
+        val boxW = max(dp(74f), max(w1, max(w2, w3)) + dp(18f))
+        val boxH = if (line3 != null) dp(37f) else dp(28f)
 
-        val tw = badgeTextPaint.measureText(text) + 14f
-        rectTemp.set(boxCx - tw / 2f, boxCy - 9f, boxCx + tw / 2f, boxCy + 9f)
-        canvas.drawRoundRect(rectTemp, 6f, 6f, badgeBgPaint)
-        leaderPaint.color = accentColor
-        canvas.drawRoundRect(rectTemp, 6f, 6f, leaderPaint)
+        val clampedCx = boxCx.coerceIn(boxW / 2f + dp(6f), width - boxW / 2f - dp(6f))
+        val boxBottom = boxTop + boxH
 
-        badgeTextPaint.color = accentColor
-        canvas.drawText(text, boxCx, boxCy + 3.2f, badgeTextPaint)
+        // Leader line from box edge to bike component
+        leaderPaint.color = accent
+        val startY = if (anchorBelowBox) boxBottom else boxTop
+        canvas.drawLine(clampedCx, startY, anchorX, anchorY, leaderPaint)
+        glowPaint.color = accent
+        canvas.drawCircle(anchorX, anchorY, dp(2.4f), glowPaint)
+
+        // Translucent HUD card + neon border
+        rectTemp.set(clampedCx - boxW / 2f, boxTop, clampedCx + boxW / 2f, boxBottom)
+        canvas.drawRoundRect(rectTemp, dp(6f), dp(6f), boxBgPaint)
+        boxBorderPaint.color = accent
+        canvas.drawRoundRect(rectTemp, dp(6f), dp(6f), boxBorderPaint)
+
+        labelTextPaint.color = accent
+        canvas.drawText(line1, clampedCx, boxTop + dp(10.5f), labelTextPaint)
+
+        valueTextPaint.color = Color.WHITE
+        canvas.drawText(line2, clampedCx, boxTop + dp(23.5f), valueTextPaint)
+
+        if (line3 != null) {
+            canvas.drawText(line3, clampedCx, boxTop + dp(33.5f), subValuePaint)
+        }
     }
 }
